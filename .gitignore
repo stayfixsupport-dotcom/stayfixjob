@@ -51,9 +51,9 @@ app.*.map.json
 # Firebase Admin SDK private key - NEVER commit
 hotel-project-fa6f3-firebase-adminsdk-fbsvc-58f43a4541.json
 
-# Firebase config files (injected via Codemagic env vars)
-google-services.json
-GoogleService-Info.plist
+# Firebase config files (committed as fallback, overridable via Codemagic env vars)
+# google-services.json
+# GoogleService-Info.plist
 
 # Node
 node_modules/
