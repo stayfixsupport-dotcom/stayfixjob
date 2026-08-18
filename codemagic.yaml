@@ -25,6 +25,7 @@ workflows:
       # ---------------------------------------------------------------
       groups:
         - firebase
+        - env_secrets
     scripts:
       - name: Inject Firebase config files
         script: |
@@ -35,6 +36,11 @@ workflows:
       # integration, which causes duplicate Firebase symbols alongside CocoaPods.
       - name: Disable Flutter Swift Package Manager
         script: flutter config --no-enable-swift-package-manager
+
+      - name: Recreate .env file
+        script: |
+          echo "GOOGLE_MAPS_API_KEY=$GOOGLE_MAPS_API_KEY" > .env
+          echo "VPS_MEDIA_BASE_URL=$VPS_MEDIA_BASE_URL" >> .env
 
       - name: Get Flutter packages
         script: flutter pub get
