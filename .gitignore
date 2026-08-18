@@ -45,7 +45,8 @@ app.*.map.json
 /android/app/release
 
 # Environment files
-.env
+# .env is committed to repo so Codemagic can bundle it as a Flutter asset.
+# Real secrets are injected at build time via Codemagic environment variables.
 
 # Firebase Admin SDK private key - NEVER commit
 hotel-project-fa6f3-firebase-adminsdk-fbsvc-58f43a4541.json
