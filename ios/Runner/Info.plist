@@ -67,5 +67,13 @@
 	<string>L acces au microphone permet d enregistrer des messages vocaux et des videos avec du son a partager dans les conversations de travail.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID peut etre utilise pour deverrouiller rapidement l acces securise a l application sur votre appareil.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>L acces aux fichiers permet de selectionner votre CV en format PDF pour le televerser dans l application.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>L acces aux telechargements permet de selectionner votre CV en format PDF depuis votre dossier de telechargements.</string>
+	<key>UISupportsDocumentBrowser</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

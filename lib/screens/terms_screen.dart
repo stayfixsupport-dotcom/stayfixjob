@@ -5,7 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_screen.dart';
-import 'home_screen.dart';
+import 'main_shell.dart';
 import 'role_selection_screen.dart';
 
 const String _tcFrench = '''STAYFIX JOB — CONDITIONS D'UTILISATION
@@ -237,7 +237,7 @@ class _TermsScreenState extends State<TermsScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => isStayFixConcierge
-            ? const HomeScreen(requireAuth: false)
+            ? const MainShell()
             : const RoleSelectionScreen(),
       ),
     );

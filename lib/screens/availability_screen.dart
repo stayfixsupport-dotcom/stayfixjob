@@ -4,7 +4,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'home_screen.dart';
+import 'package:intl_phone_field/country_picker_dialog.dart';
+import 'package:intl_phone_field/intl_phone_field.dart';
+
+import '../services/tab_navigation_service.dart';
 
 const kAvailabilityBlue = Color(0xFF0F63FF);
 const kAvailabilityDeepBlue = Color(0xFF2563EB);
@@ -33,6 +36,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   bool _didInitialScroll = false;
+  bool _missingPhone = false;
 
   List<int> _availableWeekDays = [];
   List<_AvailabilitySlot> _availabilitySlots = [];
@@ -50,29 +54,37 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
         final doc = await FirebaseFirestore.instance
             .collection('profiles')
             .doc(user.uid)
-            .get();
+            .get(const GetOptions(source: Source.server));
 
         if (doc.exists && mounted) {
           final data = doc.data()!;
           final rawSlots = data['availabilitySlots'];
 
+          final existingPhone = (data['phone'] as String?)?.trim() ?? '';
+          final authPhone = (user.phoneNumber ?? '').trim();
+          final resolvedPhone =
+              existingPhone.isNotEmpty ? existingPhone : authPhone;
+
           setState(() {
+            _missingPhone = resolvedPhone.isEmpty;
             final storedAvailableDays = List<int>.from(
               data['availableWeekDays'] ?? const <int>[],
             )..sort();
             final storedWorkDays = List<int>.from(
               data['permanentWorkDays'] ?? const <int>[],
             )..sort();
-            _availableWeekDays =
-                storedAvailableDays.isNotEmpty
-                      ? storedAvailableDays
-                      : storedWorkDays.isNotEmpty
-                      ? List<int>.generate(
-                          7,
-                          (index) => index + 1,
-                        ).where((day) => !storedWorkDays.contains(day)).toList()
-                      : <int>[]
-                  ..sort();
+            List<int> resolvedDays;
+            if (storedAvailableDays.isNotEmpty) {
+              resolvedDays = storedAvailableDays;
+            } else if (storedWorkDays.isNotEmpty) {
+              resolvedDays = List<int>.generate(7, (i) => i + 1)
+                  .where((day) => !storedWorkDays.contains(day))
+                  .toList()
+                ..sort();
+            } else {
+              resolvedDays = <int>[];
+            }
+            _availableWeekDays = resolvedDays;
             _availabilitySlots = rawSlots is List
                 ? rawSlots
                       .whereType<Map>()
@@ -116,7 +128,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     await FirebaseFirestore.instance
         .collection('profiles')
         .doc(user.uid)
-        .update(data);
+        .set(data, SetOptions(merge: true));
   }
 
   _AvailabilitySlot? _slotForWeekday(int weekday) {
@@ -126,7 +138,258 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     return null;
   }
 
+  Future<bool> _promptAndSavePhone() async {
+    final phoneController = TextEditingController();
+    String phoneComplete = '';
+    String phoneCountryIso = 'CA';
+    String phoneDialCode = '1';
+    String? errorText;
+
+    final result = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+              ),
+              child: SafeArea(
+                top: false,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD7E4FF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: kAvailabilityLightBlue,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Icon(
+                          LucideIcons.phone,
+                          color: kAvailabilityBlue,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Numéro de téléphone requis',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: kAvailabilityText,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Veuillez renseigner votre numéro de téléphone afin de configurer vos disponibilités et compléter votre compte.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: kAvailabilityMuted,
+                          fontSize: 14,
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Theme(
+                        data: Theme.of(context).copyWith(
+                          canvasColor: Colors.white,
+                          dialogTheme: DialogThemeData(
+                            backgroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                        ),
+                        child: IntlPhoneField(
+                          controller: phoneController,
+                          initialCountryCode: 'CA',
+                          disableLengthCheck: true,
+                          style: const TextStyle(
+                            color: kAvailabilityText,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          dropdownTextStyle: const TextStyle(
+                            color: kAvailabilityText,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          pickerDialogStyle: PickerDialogStyle(
+                            backgroundColor: Colors.white,
+                            countryNameStyle: const TextStyle(
+                              color: kAvailabilityText,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            countryCodeStyle: const TextStyle(
+                              color: kAvailabilityMuted,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            listTileDivider: const Divider(
+                              thickness: 1,
+                              height: 1,
+                              color: Color(0xFFE6EEFB),
+                            ),
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Numéro de téléphone *',
+                            hintStyle: const TextStyle(
+                              color: Color(0xFF8B98B3),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            filled: true,
+                            fillColor: const Color(0xFFF8FBFF),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kAvailabilityBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kAvailabilityBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kAvailabilityBlue, width: 1.5),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 16,
+                            ),
+                          ),
+                          dropdownIcon: const Icon(
+                            LucideIcons.chevronDown,
+                            color: kAvailabilityMuted,
+                            size: 20,
+                          ),
+                          flagsButtonPadding: const EdgeInsets.only(left: 14),
+                          showCountryFlag: true,
+                          onChanged: (phone) {
+                            phoneComplete = phone.completeNumber;
+                            phoneCountryIso = phone.countryISOCode;
+                            phoneDialCode = phone.countryCode.replaceAll('+', '');
+                            if (errorText != null) {
+                              setModalState(() => errorText = null);
+                            }
+                          },
+                          onCountryChanged: (country) {
+                            phoneCountryIso = country.code;
+                            phoneDialCode = country.dialCode;
+                            phoneComplete = '+${country.dialCode}${phoneController.text.trim()}';
+                          },
+                        ),
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            errorText!,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final number = phoneController.text.trim();
+                            if (number.isEmpty) {
+                              setModalState(() {
+                                errorText = 'Veuillez saisir votre numéro de téléphone.';
+                              });
+                              return;
+                            }
+                            final fullPhone = phoneComplete.isNotEmpty
+                                ? phoneComplete
+                                : '+$phoneDialCode$number';
+                            Navigator.pop(ctx, {
+                              'phone': fullPhone,
+                              'phoneNational': number,
+                              'phoneCountryIso': phoneCountryIso,
+                              'phoneDialCode': phoneDialCode,
+                            });
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kAvailabilityBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          child: const Text(
+                            'Enregistrer',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    phoneController.dispose();
+    if (result != null && result['phone']!.isNotEmpty) {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await _saveProfileFields({
+          'phone': result['phone'],
+          'phoneNational': result['phoneNational'],
+          'phoneCountryIso': result['phoneCountryIso'],
+          'phoneDialCode': result['phoneDialCode'],
+        });
+        setState(() {
+          _missingPhone = false;
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<void> _toggleAvailableDay(int weekday) async {
+    if (_missingPhone) {
+      final saved = await _promptAndSavePhone();
+      if (!saved) return;
+    }
+
     setState(() {
       if (_availableWeekDays.contains(weekday)) {
         _availableWeekDays.remove(weekday);
@@ -156,6 +419,11 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
   }
 
   Future<void> _addAvailabilitySlot() async {
+    if (_missingPhone) {
+      final saved = await _promptAndSavePhone();
+      if (!saved) return;
+    }
+
     if (_availableWeekDays.isEmpty) return;
 
     final selection = await _showBatchAvailabilitySheet();
@@ -508,10 +776,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       navigator.pop(true);
       return;
     }
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-      (route) => false,
-    );
+    TabNavigationService.goToHome(context: context);
   }
 
   String _weekdayShort(int weekday) {
@@ -1817,6 +2082,83 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
     );
   }
 
+  Widget _buildMissingPhoneBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0C0F63FF),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: const BoxDecoration(
+              color: Color(0xFFFEE2E2),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              LucideIcons.phone,
+              color: Color(0xFFDC2626),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text(
+                  'Numéro de téléphone requis',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF991B1B),
+                    fontSize: 14,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Veuillez ajouter votre numéro pour compléter votre compte.',
+                  style: TextStyle(
+                    color: Color(0xFFB91C1C),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: () => _promptAndSavePhone(),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: const Text(
+              'Ajouter',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildContentPanel() {
     return Container(
       width: double.infinity,
@@ -1828,6 +2170,7 @@ class _AvailabilityScreenState extends State<AvailabilityScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_missingPhone) _buildMissingPhoneBanner(),
           _buildOverviewCard(),
           const SizedBox(height: 14),
           _buildAvailabilityTableCard(),
@@ -1955,8 +2298,9 @@ class _AvailabilitySlot {
           (map['fromMinute'] as num?)?.toInt() ??
           (map['minute'] as num?)?.toInt() ??
           0,
+      // Default to 'AM' — start times are morning by convention.
       period:
-          (map['fromPeriod'] as String?) ?? (map['period'] as String?) ?? 'PM',
+          (map['fromPeriod'] as String?) ?? (map['period'] as String?) ?? 'AM',
     );
     final to = _TimeValue(
       hour12: (map['toHour'] as num?)?.toInt() ?? 10,

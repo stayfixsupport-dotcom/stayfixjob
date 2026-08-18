@@ -109,10 +109,9 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
             managerPhotoUrl: widget.offer.managerPhotoUrl,
           );
       if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => ChatDetailScreen(conversationId: conversationId),
-        ),
+      await ChatDetailScreen.open(
+        context,
+        conversationId: conversationId,
       );
     } catch (error) {
       if (!mounted) return;

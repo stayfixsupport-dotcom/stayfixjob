@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'home_screen.dart';
+import '../services/tab_navigation_service.dart';
 
 const kAbsenceBlue = Color(0xFF0F63FF);
 const kAbsenceDeepBlue = Color(0xFF2563EB);
@@ -28,10 +29,12 @@ class _AbsenceScreenState extends State<AbsenceScreen> {
   bool _isSaving = false;
 
   Future<void> _handleBack() async {
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-      (route) => false,
-    );
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    TabNavigationService.goToHome(context: context);
   }
 
   @override

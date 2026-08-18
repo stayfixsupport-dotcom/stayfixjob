@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'home_screen.dart';
+import '../services/tab_navigation_service.dart';
 
 const kCalendarBlue = Color(0xFF0F63FF);
 const kCalendarDeepBlue = Color(0xFF2563EB);
@@ -154,10 +155,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   Future<void> _handleBack() async {
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-      (route) => false,
-    );
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    TabNavigationService.goToHome(context: context);
   }
 
   List<DateTime> _selectedWeekDates() {

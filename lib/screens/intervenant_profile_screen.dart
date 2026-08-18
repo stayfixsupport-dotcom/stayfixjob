@@ -206,6 +206,21 @@ class _IntervenantProfileScreenState extends State<IntervenantProfileScreen> {
     _showSnack('Impossible d ouvrir le composeur telephonique.');
   }
 
+  Future<void> _handleWhatsApp() async {
+    final phone = (_data?['phone'] as String?)?.trim() ?? '';
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      _showSnack('Numéro de téléphone non renseigné');
+      return;
+    }
+    final uri = Uri.parse('https://wa.me/$digits');
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) _showSnack('Impossible d\'ouvrir WhatsApp');
+    }
+  }
+
   bool _hasCallablePhone(String? value) {
     final raw = value?.trim() ?? '';
     if (raw.isEmpty) return false;
@@ -365,7 +380,10 @@ class _IntervenantProfileScreenState extends State<IntervenantProfileScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _SecondaryBtn(onTap: _handleContact),
+            child: _SecondaryBtn(
+              onTap: _handleContact,
+              onWhatsApp: _handleWhatsApp,
+            ),
           ),
         ),
         const SliverToBoxAdapter(child: SizedBox(height: 16)),
@@ -612,7 +630,7 @@ class _ProfileHeroSection extends StatelessWidget {
                         ),
                       ),
                       const Spacer(),
-                      const SizedBox(width: 42, height: 42),
+                      _CircleBtn(icon: LucideIcons.messageSquare, onTap: onChat),
                     ],
                   ),
                 ),
@@ -801,37 +819,76 @@ class _PrimaryBtn extends StatelessWidget {
 }
 
 class _SecondaryBtn extends StatelessWidget {
-  const _SecondaryBtn({required this.onTap});
+  const _SecondaryBtn({required this.onTap, required this.onWhatsApp});
   final VoidCallback onTap;
+  final VoidCallback onWhatsApp;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: double.infinity,
-        height: 54,
-        decoration: BoxDecoration(
-          color: _kProfCard,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _kGold.withValues(alpha: 0.55)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(LucideIcons.phone, size: 18, color: _kGold),
-            const SizedBox(width: 10),
-            Text(
-              'Contacter',
-              style: GoogleFonts.inter(
-                color: _kGold,
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
+    return Row(
+      children: [
+        // ── Tel button ──────────────────────────────────────────
+        Expanded(
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              height: 54,
+              decoration: BoxDecoration(
+                color: _kProfCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: _kGold.withValues(alpha: 0.55)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(LucideIcons.phone, size: 18, color: _kGold),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Appeler',
+                    style: GoogleFonts.inter(
+                      color: _kGold,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: 10),
+        // ── WhatsApp button ─────────────────────────────────────
+        Expanded(
+          child: GestureDetector(
+            onTap: onWhatsApp,
+            child: Container(
+              height: 54,
+              decoration: BoxDecoration(
+                color: const Color(0xFF075E54),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                    color: const Color(0xFF25D366).withValues(alpha: 0.55)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(LucideIcons.messageCircle,
+                      size: 18, color: Color(0xFF25D366)),
+                  const SizedBox(width: 8),
+                  Text(
+                    'WhatsApp',
+                    style: GoogleFonts.inter(
+                      color: const Color(0xFF25D366),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1751,6 +1808,30 @@ class _ContactSheet extends StatelessWidget {
     );
   }
 
+  Future<void> _openWhatsApp(BuildContext context, String rawPhone) async {
+    final digits = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    final uri = Uri.parse('https://wa.me/$digits');
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF111111),
+            behavior: SnackBarBehavior.floating,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            content: Text(
+              'Impossible d\'ouvrir WhatsApp',
+              style: GoogleFonts.inter(
+                  color: Colors.white, fontWeight: FontWeight.w500),
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -1785,6 +1866,7 @@ class _ContactSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          // ── Phone row ─────────────────────────────────────────
           if (phone != null && phone!.isNotEmpty)
             _ContactRow(
               icon: LucideIcons.phone,
@@ -1792,6 +1874,17 @@ class _ContactSheet extends StatelessWidget {
               value: phone!,
               onTap: () => _copy(context, phone!, 'Téléphone'),
             ),
+          // ── WhatsApp row ───────────────────────────────────────
+          if (phone != null && phone!.isNotEmpty) ...([
+            const SizedBox(height: 10),
+            _ContactRow(
+              icon: LucideIcons.messageCircle,
+              label: 'WhatsApp',
+              value: phone!,
+              iconColor: const Color(0xFF25D366),
+              onTap: () => _openWhatsApp(context, phone!),
+            ),
+          ]),
           if (phone != null &&
               phone!.isNotEmpty &&
               email != null &&
@@ -1837,15 +1930,18 @@ class _ContactRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
+    this.iconColor,
   });
 
   final IconData icon;
   final String label;
   final String value;
   final VoidCallback onTap;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
+    final resolvedIconColor = iconColor ?? _kGold;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -1857,7 +1953,7 @@ class _ContactRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(icon, color: _kGold, size: 18),
+            Icon(icon, color: resolvedIconColor, size: 18),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1883,8 +1979,8 @@ class _ContactRow extends StatelessWidget {
               ),
             ),
             Icon(
-              LucideIcons.copy,
-              color: Colors.white.withValues(alpha: 0.35),
+              LucideIcons.externalLink,
+              color: resolvedIconColor.withValues(alpha: 0.55),
               size: 16,
             ),
           ],

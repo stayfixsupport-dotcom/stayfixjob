@@ -60,6 +60,26 @@ String inferDialCodeFromPhone(String phone) {
   return RegExp(r'^\+(\d{1,4})').firstMatch(cleanPhone)?.group(1) ?? '';
 }
 
+String cleanLocalPhoneNumber(String rawPhone, String dialCode) {
+  var clean = rawPhone.trim();
+  clean = clean
+      .replaceAll(RegExp(r'[\u{1F1E6}-\u{1F1FF}]', unicode: true), '')
+      .trim();
+
+  final cleanDial = dialCode.replaceAll('+', '').trim();
+  if (cleanDial.isNotEmpty) {
+    clean = stripDialCodeFromPhone(clean, cleanDial);
+  }
+
+  clean = clean.replaceAll(RegExp(r'^\+\d{1,4}\s*'), '').trim();
+
+  if (!RegExp(r'\d').hasMatch(clean)) {
+    return '';
+  }
+
+  return clean;
+}
+
 String stripDialCodeFromPhone(String phone, String dialCode) {
   var cleanPhone = phone.trim();
   final cleanDialCode = dialCode.replaceAll('+', '').trim();

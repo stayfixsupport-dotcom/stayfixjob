@@ -42,6 +42,7 @@ class TaskService {
       'metadata': {'event': event, ...metadata},
     });
     await _db.collection('conversations').doc(conversationId).set({
+      'appOrigin': 'stayfix_job',
       'systemBannerText': text,
       'systemBannerAt': FieldValue.serverTimestamp(),
       'lastMessage': text,

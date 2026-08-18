@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'push_notification_service.dart';
 import 'vps_media_service.dart';
 
 class MessagesRepository {
@@ -27,12 +29,27 @@ class MessagesRepository {
       _firestore.collection(_threadsCollectionName);
 
   Stream<List<ConversationSeed>> watchConversationSeeds(String userId) {
-    return _threadsCollection.snapshots().map((snapshot) {
+    // Server-side: only receive conversations this user participates in.
+    // Secondary Dart filtering still excludes conversations where the user
+    // is the manager (not the worker) side.
+    return _threadsCollection
+        .where('participants', arrayContains: userId)
+        .snapshots()
+        .map((snapshot) {
       final merged = <String, ConversationSeed>{};
       for (final doc in snapshot.docs) {
         final data = doc.data();
-        final participants = _stringList(data['participants']);
         final workerId = _stringOrNull(data['workerId']);
+        final managerId = _stringOrNull(data['managerId']);
+
+        // In StayFix Job (Worker App), only show conversations where current user is the Worker
+        if (workerId != null && workerId.isNotEmpty) {
+          if (workerId != userId) continue;
+        } else if (managerId == userId) {
+          continue;
+        }
+
+        final participants = _stringList(data['participants']);
         if (!participants.contains(userId) && workerId != userId) {
           continue;
         }
@@ -45,10 +62,13 @@ class MessagesRepository {
   Stream<QuerySnapshot<Map<String, dynamic>>> messagesStream(
     String conversationId,
   ) {
+    // Limit to the most recent 50 messages so large threads don't load
+    // everything upfront. Older messages can be paginated on scroll.
     return _threadsCollection
         .doc(conversationId)
         .collection(_itemsSubcollectionName)
         .orderBy('createdAt')
+        .limitToLast(50)
         .snapshots();
   }
 
@@ -86,6 +106,9 @@ class MessagesRepository {
 
     for (final doc in snapshot.docs) {
       final data = doc.data();
+      final origin = (data['appOrigin'] as String?)?.trim();
+      if (origin != 'stayfix_job') continue;
+
       final participants = _stringList(data['participants']);
       final workerId = _stringOrNull(data['workerId']);
       final storedManagerId = _stringOrNull(data['managerId']);
@@ -93,6 +116,7 @@ class MessagesRepository {
           (workerId == null || workerId == uid) &&
           (storedManagerId == null || storedManagerId == managerId)) {
         await doc.reference.set({
+          'appOrigin': 'stayfix_job',
           'title': managerName,
           'subtitle': managerSubtitle,
           'photoUrl': managerPhotoUrl ?? '',
@@ -107,6 +131,7 @@ class MessagesRepository {
 
     final ref = _threadsCollection.doc();
     await ref.set({
+      'appOrigin': 'stayfix_job',
       'type': 'intervenant',
       'title': managerName,
       'subtitle': managerSubtitle,
@@ -139,6 +164,8 @@ class MessagesRepository {
 
     for (final doc in snapshot.docs) {
       final data = doc.data();
+      final origin = (data['appOrigin'] as String?)?.trim();
+      if (origin != 'stayfix_job') continue;
       final type = _resolveConversationType(data);
       if (type == 'team' || type == 'group' || type == 'system') continue;
 
@@ -175,6 +202,7 @@ class MessagesRepository {
     final now = FieldValue.serverTimestamp();
 
     await threadRef.set({
+      'appOrigin': 'stayfix_job',
       'type': 'team',
       'title': trimmedName,
       'subtitle': 'Equipe',
@@ -339,29 +367,41 @@ class MessagesRepository {
     final uid = currentUserId;
     if (uid == null) return;
 
-    await _threadsCollection.doc(conversationId).update({
-      'unreadBy.$uid': 0,
-      'lastReadAt.$uid': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    try {
+      await _threadsCollection.doc(conversationId).update({
+        'unreadBy.$uid': 0,
+        'lastReadAt.$uid': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
 
-    final unreadSnapshot = await _threadsCollection
-        .doc(conversationId)
-        .collection(_itemsSubcollectionName)
-        .get();
-    if (unreadSnapshot.docs.isEmpty) return;
+    try {
+      final unreadSnapshot = await _threadsCollection
+          .doc(conversationId)
+          .collection(_itemsSubcollectionName)
+          .orderBy('createdAt', descending: true)
+          .limit(20)
+          .get();
+      if (unreadSnapshot.docs.isEmpty) return;
 
-    final batch = _firestore.batch();
-    for (final doc in unreadSnapshot.docs) {
-      final data = doc.data();
-      if (data['senderId'] == uid) continue;
-      batch.set(doc.reference, {
-        'deliveredTo': FieldValue.arrayUnion([uid]),
-        'seenBy': FieldValue.arrayUnion([uid]),
-        'seenAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    }
-    await batch.commit();
+      final batch = _firestore.batch();
+      var count = 0;
+      for (final doc in unreadSnapshot.docs) {
+        final data = doc.data();
+        if (data['senderId'] == uid) continue;
+        final seenBy = List<String>.from(data['seenBy'] ?? const []);
+        if (seenBy.contains(uid)) continue;
+        batch.set(doc.reference, {
+          'deliveredTo': FieldValue.arrayUnion([uid]),
+          'seenBy': FieldValue.arrayUnion([uid]),
+          'seenAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+        count++;
+      }
+      if (count > 0) {
+        await batch.commit();
+      }
+    } catch (_) {}
   }
 
   Future<void> touchLastReadAt(String conversationId) async {
@@ -412,6 +452,7 @@ class MessagesRepository {
     final conversationData =
         conversationSnapshot.data() ?? const <String, dynamic>{};
     final participants = _stringList(conversationData['participants']);
+    final mutedBy = _stringList(conversationData['mutedBy']);
     final messagesRef = conversationRef.collection(_itemsSubcollectionName);
     final messageRef = messagesRef.doc();
     final batch = _firestore.batch();
@@ -430,6 +471,7 @@ class MessagesRepository {
     });
 
     batch.set(conversationRef, {
+      'appOrigin': 'stayfix_job',
       'lastMessage': lastMessage,
       'lastMessageAt': FieldValue.serverTimestamp(),
       'lastSenderId': uid,
@@ -444,6 +486,21 @@ class MessagesRepository {
     }, SetOptions(merge: true));
 
     await batch.commit();
+
+    final senderName = (messageData['senderName'] as String?)?.trim();
+    final displaySenderName = (senderName != null && senderName.isNotEmpty)
+        ? senderName
+        : 'Stayfix';
+
+    unawaited(
+      PushNotificationService.sendNotificationToParticipants(
+        participantIds: participants,
+        senderName: displaySenderName,
+        messageText: lastMessage,
+        conversationId: conversationId,
+        mutedBy: mutedBy,
+      ),
+    );
   }
 
   Future<void> deleteMessagePermanently({

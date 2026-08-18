@@ -84,31 +84,32 @@ class ManagerOffer {
     final data = doc.data()!;
     return ManagerOffer(
       id: doc.id,
-      createdByManagerId: data['createdByManagerId'] as String? ?? '',
+      createdByManagerId: _parseString(data['createdByManagerId']),
       createdByManagerName:
-          data['createdByManagerName'] as String? ?? 'Gestionnaire',
-      managerPhotoBase64: data['managerPhotoBase64'] as String?,
-      managerPhotoUrl: data['managerPhotoUrl'] as String?,
-      condoId: data['condoId'] as String? ?? '',
-      condoName: data['condoName'] as String? ?? '',
-      condoAddress: data['condoAddress'] as String?,
-      condoImageBase64: data['condoImageBase64'] as String?,
-      condoImageUrl:
-          data['condoImageUrl'] as String? ?? data['imageUrl'] as String?,
-      title: data['title'] as String? ?? '',
-      description: data['description'] as String? ?? '',
-      department: data['department'] as String? ?? '',
-      specialty: data['specialty'] as String? ?? '',
-      requestedDate: data['requestedDate'] as String? ?? '',
-      requestedTime: data['requestedTime'] as String? ?? '',
-      estimatedDuration: data['estimatedDuration'] as String? ?? '',
+          _parseString(data['createdByManagerName'], fallback: 'Gestionnaire'),
+      managerPhotoBase64: _parseNullableString(data['managerPhotoBase64']),
+      managerPhotoUrl: _parseNullableString(
+        data['managerPhotoUrl'] ?? data['managerPhotoURL'],
+      ),
+      condoId: _parseString(data['condoId']),
+      condoName: _parseString(data['condoName']),
+      condoAddress: _parseNullableString(data['condoAddress']),
+      condoImageBase64: _parseNullableString(data['condoImageBase64']),
+      condoImageUrl: _extractImageUrl(data),
+      title: _parseString(data['title']),
+      description: _parseString(data['description']),
+      department: _parseString(data['department']),
+      specialty: _parseString(data['specialty']),
+      requestedDate: _parseString(data['requestedDate']),
+      requestedTime: _parseString(data['requestedTime']),
+      estimatedDuration: _parseString(data['estimatedDuration']),
       urgency: _parseUrgency(data['urgency']),
       budgetAmount: (data['budgetAmount'] as num?)?.toDouble() ?? 0.0,
-      budgetCurrency: data['budgetCurrency'] as String? ?? 'DZD',
+      budgetCurrency: _parseString(data['budgetCurrency'], fallback: 'DZD'),
       isNegotiable: data['isNegotiable'] == true,
       status: _parseStatus(data['status']),
       proposalCount: (data['proposalCount'] as num?)?.toInt() ?? 0,
-      assignedWorkerId: data['assignedWorkerId'] as String?,
+      assignedWorkerId: _parseNullableString(data['assignedWorkerId']),
       createdAt: _toDateTime(data['createdAt']) ?? DateTime.now(),
       updatedAt: _toDateTime(data['updatedAt']),
       latitude:
@@ -117,11 +118,87 @@ class ManagerOffer {
       longitude:
           (data['condoLongitude'] as num?)?.toDouble() ??
           (data['longitude'] as num?)?.toDouble(),
-      targetApp: data['targetApp'] as String?,
-      createdByRole: data['createdByRole'] as String?,
-      apartmentId: data['apartmentId'] as String?,
-      apartmentName: data['apartmentName'] as String?,
+      targetApp: _parseNullableString(data['targetApp']),
+      createdByRole: _parseNullableString(data['createdByRole']),
+      apartmentId: _parseNullableString(data['apartmentId']),
+      apartmentName: _parseNullableString(data['apartmentName']),
     );
+  }
+
+  static String? _extractImageUrl(Map<String, dynamic> data) {
+    const candidateKeys = <String>[
+      'condoImageUrl',
+      'imageUrl',
+      'photoUrl',
+      'photoURL',
+      'image',
+      'photo',
+      'pictureUrl',
+      'picture',
+    ];
+    for (final key in candidateKeys) {
+      final value = (data[key] as String?)?.trim();
+      if (value != null && value.isNotEmpty) {
+        return value;
+      }
+    }
+
+    final photos = data['photos'];
+    if (photos is Iterable) {
+      for (final item in photos) {
+        if (item is Map) {
+          final url = item['URL'] ?? item['url'] ?? item['imageUrl'] ?? item['photoUrl'];
+          if (url is String && url.trim().isNotEmpty) {
+            return url.trim();
+          }
+        } else if (item is String && item.trim().isNotEmpty) {
+          return item.trim();
+        }
+      }
+    }
+
+    final attachments = data['attachments'];
+    if (attachments is Iterable) {
+      for (final item in attachments) {
+        if (item is Map) {
+          final url = item['URL'] ?? item['url'] ?? item['imageUrl'];
+          if (url is String && url.trim().isNotEmpty) {
+            return url.trim();
+          }
+        } else if (item is String && item.trim().isNotEmpty) {
+          return item.trim();
+        }
+      }
+    }
+
+    return null;
+  }
+
+  static String _parseString(dynamic raw, {String fallback = ''}) {
+    if (raw == null) return fallback;
+    if (raw is String) return raw;
+    if (raw is Timestamp) {
+      final dt = raw.toDate();
+      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    }
+    if (raw is DateTime) {
+      return '${raw.day.toString().padLeft(2, '0')}/${raw.month.toString().padLeft(2, '0')}/${raw.year}';
+    }
+    final str = raw.toString();
+    return str.isNotEmpty ? str : fallback;
+  }
+
+  static String? _parseNullableString(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is String) return raw;
+    if (raw is Timestamp) {
+      final dt = raw.toDate();
+      return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    }
+    if (raw is DateTime) {
+      return '${raw.day.toString().padLeft(2, '0')}/${raw.month.toString().padLeft(2, '0')}/${raw.year}';
+    }
+    return raw.toString();
   }
 
   static OfferUrgency _parseUrgency(dynamic raw) {

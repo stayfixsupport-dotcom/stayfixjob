@@ -12,13 +12,14 @@ import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/vps_media_service.dart';
+import '../services/tab_navigation_service.dart';
 import '../utils/profile_formatters.dart';
 import '../widgets/address_picker.dart';
 import '../widgets/app_pdf_viewer_page.dart';
 import '../widgets/cv_preview_carousel.dart';
 import '../widgets/premium_bottom_sheets.dart';
+import '../widgets/unread_messages_nav_item.dart';
 import 'cv_privacy_screen.dart';
-import 'home_screen.dart';
 import 'intervenant_profile_screen.dart';
 
 const kProfileBlue = Color(0xFF0F63FF);
@@ -90,6 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ProfileSection? _openSection;
   Set<int> _quickAvailabilityDays = <int>{};
   bool _quickAvailabilityAllDay = true;
+  bool _quickAvailabilityIsUnavailable = false;
   TimeOfDay _quickAvailabilityFrom = const TimeOfDay(hour: 8, minute: 0);
   TimeOfDay _quickAvailabilityTo = const TimeOfDay(hour: 16, minute: 0);
   bool _didRunCompletionAutofocus = false;
@@ -331,6 +333,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _syncQuickAvailabilityEditor() {
     _quickAvailabilityDays = <int>{};
+    _quickAvailabilityIsUnavailable = false;
 
     if (_availabilitySlots.isEmpty) {
       _quickAvailabilityAllDay = true;
@@ -376,12 +379,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _quickAvailabilityDays = <int>{weekday};
 
       if (existingSlot == null) {
-        _quickAvailabilityAllDay = true;
+        _quickAvailabilityIsUnavailable = true;
+        _quickAvailabilityAllDay = false;
         _quickAvailabilityFrom = const TimeOfDay(hour: 8, minute: 0);
         _quickAvailabilityTo = const TimeOfDay(hour: 16, minute: 0);
         return;
       }
 
+      _quickAvailabilityIsUnavailable = false;
       final isAllDay = existingSlot['allDay'] == true;
       _quickAvailabilityAllDay = isAllDay;
 
@@ -488,7 +493,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final doc = await FirebaseFirestore.instance
             .collection('profiles')
             .doc(user.uid)
-            .get();
+            .get(const GetOptions(source: Source.server));
 
         if (doc.exists && mounted) {
           final data = doc.data()!;
@@ -609,11 +614,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   )
                 : <String, int>{};
             _syncQuickAvailabilityEditor();
-            _phone = buildPhoneDisplay(
-              phone: _phone,
-              countryIso: _phoneCountryIso,
-              dialCode: _phoneDialCode,
-            ).formatted;
           });
           _libreDays.sort((a, b) => a.compareTo(b));
 
@@ -882,17 +882,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await FirebaseFirestore.instance
             .collection('profiles')
             .doc(user.uid)
-            .update({
+            .set({
               'address': pickedAddress.address.trim(),
               'addressLatitude': pickedAddress.latitude,
               'addressLongitude': pickedAddress.longitude,
-            });
+              'jobAddress': pickedAddress.address.trim(),
+              'jobAddressLatitude': pickedAddress.latitude.toString(),
+              'jobAddressLongitude': pickedAddress.longitude.toString(),
+            }, SetOptions(merge: true));
 
         if (mounted) {
           setState(() {
             _address = pickedAddress.address.trim();
             _addressLatitude = pickedAddress.latitude;
             _addressLongitude = pickedAddress.longitude;
+            _jobAddress = pickedAddress.address.trim();
+            _jobAddressLatitude = pickedAddress.latitude;
+            _jobAddressLongitude = pickedAddress.longitude;
           });
         }
       }
@@ -1037,8 +1043,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String _composePhoneNumber(String dialCode, String nationalNumber) {
     final cleanDialCode = dialCode.replaceAll('+', '').trim();
-    final cleanNumber = nationalNumber.trim();
+    final cleanNumber = cleanLocalPhoneNumber(nationalNumber, dialCode);
+    if (cleanNumber.isEmpty) return '';
     return cleanDialCode.isEmpty ? cleanNumber : '+$cleanDialCode$cleanNumber';
+  }
+
+  String _formattedPhoneDisplay() {
+    final national = cleanLocalPhoneNumber(_phone, _phoneDialCode);
+    if (national.isEmpty) return '';
+    return buildPhoneDisplay(
+      phone: _phone,
+      countryIso: _phoneCountryIso,
+      dialCode: _phoneDialCode,
+    ).formatted;
   }
 
   List<int> _weekdaysForQuickEditor() =>
@@ -1166,14 +1183,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return merged;
   }
 
+  Future<void> _removeQuickAvailabilityDay(int day) async {
+    final updatedSlots = _availabilitySlots
+        .where((slot) => (slot['weekday'] as num?)?.toInt() != day)
+        .toList();
+    final updatedWeekDays = updatedSlots
+        .map((slot) => (slot['weekday'] as num?)?.toInt())
+        .whereType<int>()
+        .toSet()
+        .toList()
+      ..sort();
+
+    setState(() => _isLoading = true);
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        await FirebaseFirestore.instance
+            .collection('profiles')
+            .doc(user.uid)
+            .set({
+              'availableWeekDays': updatedWeekDays,
+              'availabilitySlots': updatedSlots,
+            }, SetOptions(merge: true));
+
+        if (!mounted) return;
+        setState(() {
+          _availableWeekDays = updatedWeekDays;
+          _availabilitySlots = updatedSlots;
+          _quickAvailabilityIsUnavailable = false;
+        });
+        _selectQuickAvailabilityDay(day);
+        _showInfo('Jour marque comme indisponible avec succes.');
+      } else {
+        if (mounted) _showInfo('Erreur: utilisateur non connecte.', isError: true);
+      }
+    } catch (e) {
+      if (mounted) _showInfo('Erreur: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
   Future<void> _saveQuickAvailability() async {
     final selectedDays = _quickAvailabilityDays.toList()..sort();
     if (selectedDays.isEmpty) {
-      _showInfo('Choisissez au moins un jour disponible.', isError: true);
+      _showInfo('Choisissez au moins un jour.', isError: true);
       return;
     }
     if (selectedDays.length > 1) {
       _showInfo('Choisissez un seul jour a la fois.', isError: true);
+      return;
+    }
+
+    final dayToSave = selectedDays.first;
+
+    if (_quickAvailabilityIsUnavailable) {
+      await _removeQuickAvailabilityDay(dayToSave);
       return;
     }
 
@@ -1208,19 +1275,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await FirebaseFirestore.instance
             .collection('profiles')
             .doc(user.uid)
-            .update({
+            .set({
               'availableWeekDays': updatedWeekDays,
               'availabilitySlots': updatedSlots,
-            });
-      }
+            }, SetOptions(merge: true));
 
-      if (!mounted) return;
-      setState(() {
-        _availableWeekDays = updatedWeekDays;
-        _availabilitySlots = updatedSlots;
-      });
-      _selectQuickAvailabilityDay(selectedDays.first);
-      _showInfo('Disponibilite enregistree avec succes.');
+        if (!mounted) return;
+        setState(() {
+          _availableWeekDays = updatedWeekDays;
+          _availabilitySlots = updatedSlots;
+        });
+        _selectQuickAvailabilityDay(dayToSave);
+        _showInfo('Disponibilite enregistree avec succes.');
+      } else {
+        if (mounted) _showInfo('Erreur: utilisateur non connecte.', isError: true);
+      }
     } catch (e) {
       if (mounted) _showInfo('Erreur: $e', isError: true);
     } finally {
@@ -1231,16 +1300,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editPhoneNumber() async {
-    final localController = TextEditingController(text: _phone);
     var localDialCode = _phoneDialCode.isNotEmpty
         ? _phoneDialCode
         : inferDialCodeFromPhone(_phone);
     localDialCode = localDialCode.isNotEmpty ? localDialCode : '1';
     var localCountryIso = _resolvedPhoneCountryIso();
-    var localComplete = _composePhoneNumber(
-      localDialCode,
-      localController.text,
-    );
+    final initialLocalNumber = cleanLocalPhoneNumber(_phone, localDialCode);
+    final localController = TextEditingController(text: initialLocalNumber);
+    var localComplete = initialLocalNumber.isEmpty
+        ? ''
+        : _composePhoneNumber(
+            localDialCode,
+            initialLocalNumber,
+          );
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1370,13 +1442,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         width: double.infinity,
                         child: ElevatedButton(
                           onPressed: () async {
-                            final trimmedNumber = localController.text.trim();
-                            final completeNumber = localComplete.isNotEmpty
-                                ? localComplete
-                                : _composePhoneNumber(
-                                    localDialCode,
-                                    trimmedNumber,
-                                  );
+                            final rawEnteredText =
+                                localController.text.trim();
+                            final trimmedNumber = cleanLocalPhoneNumber(
+                              rawEnteredText,
+                              localDialCode,
+                            );
+
+                            // Always build the complete number from current
+                            // controller text + dial code at save time,
+                            // regardless of whether onChanged fired.
+                            final completeNumber = trimmedNumber.isEmpty
+                                ? ''
+                                : (localComplete.isNotEmpty &&
+                                        !localComplete.endsWith('+') &&
+                                        !localComplete.endsWith(
+                                          localDialCode,
+                                        )
+                                    ? localComplete
+                                    : _composePhoneNumber(
+                                        localDialCode,
+                                        trimmedNumber,
+                                      ));
+
+                            if (completeNumber.isEmpty) {
+                              _showInfo(
+                                'Veuillez entrer un numero de telephone.',
+                                isError: true,
+                              );
+                              return;
+                            }
 
                             setState(() => _isLoading = true);
                             try {
@@ -1385,21 +1480,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 await FirebaseFirestore.instance
                                     .collection('profiles')
                                     .doc(user.uid)
-                                    .update({
+                                    .set({
                                       'phone': completeNumber,
                                       'phoneNational': trimmedNumber,
                                       'phoneCountryIso': localCountryIso,
                                       'phoneDialCode': localDialCode,
-                                    });
+                                    }, SetOptions(merge: true));
                               }
 
-                              if (!mounted || !context.mounted) return;
+                              if (!mounted) return;
                               setState(() {
-                                _phone = trimmedNumber;
+                                _phone = completeNumber;
                                 _phoneCountryIso = localCountryIso;
                                 _phoneDialCode = localDialCode;
                               });
-                              Navigator.pop(context);
+                              if (context.mounted) Navigator.pop(context);
+                              _showInfo('Telephone enregistre avec succes.');
                             } catch (e) {
                               if (mounted) {
                                 _showInfo('Erreur: $e', isError: true);
@@ -1438,28 +1534,79 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _submitNewRoleRequest(
+  Future<bool> _submitNewRoleRequest(
     String departmentName,
     String roleName,
   ) async {
-    if (roleName.trim().isEmpty) return;
-    Navigator.pop(context);
+    final trimmed = roleName.trim();
+    if (trimmed.isEmpty) {
+      _showInfo("Veuillez entrer le nom de la spécialité.", isError: true);
+      return false;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _showInfo("Utilisateur non connecté.", isError: true);
+      return false;
+    }
 
     try {
-      final user = FirebaseAuth.instance.currentUser!;
-      await FirebaseFirestore.instance.collection('role_requests').add({
-        'userId': user.uid,
-        'department': departmentName,
-        'requestedRole': roleName.trim(),
-        'status': 'pending',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final targetDept = departmentName.trim().isNotEmpty
+          ? departmentName
+          : (_department.trim().isNotEmpty ? _department : 'Maintenance generale');
+      final normalizedDept = _normalizeDepartmentName(targetDept);
+
+      await Future.wait([
+        FirebaseFirestore.instance.collection('role_requests').add({
+          'userId': user.uid,
+          'department': normalizedDept,
+          'requestedRole': trimmed,
+          'status': 'pending',
+          'createdAt': FieldValue.serverTimestamp(),
+        }),
+        FirebaseFirestore.instance
+            .collection('workers')
+            .doc(user.uid)
+            .set({
+              'pendingRoles': FieldValue.arrayUnion([trimmed]),
+            }, SetOptions(merge: true)),
+        FirebaseFirestore.instance
+            .collection('profiles')
+            .doc(user.uid)
+            .set({
+              'pendingRoles': FieldValue.arrayUnion([trimmed]),
+              'specialties': FieldValue.arrayUnion([trimmed]),
+            }, SetOptions(merge: true)),
+      ]);
 
       if (mounted) {
-        _showInfo("Demande envoyee. L'administration l'examinera bientot.");
+        setState(() {
+          if (!_pendingRoles.contains(trimmed)) {
+            _pendingRoles = [..._pendingRoles, trimmed];
+          }
+          if (!_selectedSpecialties.contains(trimmed)) {
+            _selectedSpecialties = [..._selectedSpecialties, trimmed];
+          }
+          // Dynamically add requested role to department specialties list for instant UI feedback
+          for (var i = 0; i < _departmentsData.length; i++) {
+            if (_departmentsData[i]['name'] == normalizedDept) {
+              final specs = List<String>.from(
+                _departmentsData[i]['specialties'] as List,
+              );
+              if (!specs.contains(trimmed)) {
+                specs.add(trimmed);
+                _departmentsData[i]['specialties'] = specs;
+              }
+            }
+          }
+        });
+        await _syncStayFixBadgeLabel();
+        _showInfo("Demande envoyée. La spécialité '$trimmed' a été ajoutée.");
       }
+      return true;
     } catch (e) {
-      if (mounted) _showInfo('Erreur: $e', isError: true);
+      if (mounted) _showInfo('Erreur lors de la soumission: $e', isError: true);
+      return false;
     }
   }
 
@@ -1793,170 +1940,202 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return;
     }
     final roleController = TextEditingController();
+    bool isSubmitting = false;
 
     showDialog(
       context: context,
-      builder: (context) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-          child: Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(color: const Color(0xFFDCE8F8)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x1A0F63FF),
-                  blurRadius: 28,
-                  offset: Offset(0, 14),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: kProfileLightBlue,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Icon(
-                    LucideIcons.plusCircle,
-                    color: deptColor,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Ajouter une specialite',
-                  style: TextStyle(
-                    color: kProfileText,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: kProfileLightBlue,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    departmentName,
-                    style: TextStyle(
-                      color: deptColor,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  "Votre suggestion sera envoyee pour validation dans le departement $departmentName.",
-                  style: const TextStyle(
-                    color: kProfileBody,
-                    fontSize: 14,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FBFF),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: kProfileBorder),
-                  ),
-                  child: TextField(
-                    controller: roleController,
-                    style: const TextStyle(
-                      color: kProfileText,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Ex: Plomberie generale',
-                      hintStyle: const TextStyle(
-                        color: kProfileMuted,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      prefixIcon: Icon(
-                        LucideIcons.sparkles,
-                        color: deptColor,
-                        size: 18,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(color: deptColor, width: 1.5),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 18,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: kProfileBlue,
-                          side: const BorderSide(color: Color(0xFFBDD5FF)),
-                          minimumSize: const Size.fromHeight(52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        child: const Text('Annuler'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kProfileBlue,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(52),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        onPressed: () => _submitNewRoleRequest(
-                          departmentName,
-                          roleController.text,
-                        ),
-                        child: const Text('Soumettre'),
-                      ),
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return Dialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: const Color(0xFFDCE8F8)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x1A0F63FF),
+                      blurRadius: 28,
+                      offset: Offset(0, 14),
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: kProfileLightBlue,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(
+                        LucideIcons.plusCircle,
+                        color: deptColor,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Ajouter une specialite',
+                      style: TextStyle(
+                        color: kProfileText,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kProfileLightBlue,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        departmentName.isNotEmpty ? departmentName : 'Général',
+                        style: TextStyle(
+                          color: deptColor,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      "Votre suggestion sera envoyee pour validation dans le departement ${departmentName.isNotEmpty ? departmentName : 'sélectionné'}.",
+                      style: const TextStyle(
+                        color: kProfileBody,
+                        fontSize: 14,
+                        height: 1.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FBFF),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: kProfileBorder),
+                      ),
+                      child: TextField(
+                        controller: roleController,
+                        enabled: !isSubmitting,
+                        style: const TextStyle(
+                          color: kProfileText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Ex: Plomberie generale',
+                          hintStyle: const TextStyle(
+                            color: kProfileMuted,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          prefixIcon: Icon(
+                            LucideIcons.sparkles,
+                            color: deptColor,
+                            size: 18,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide(color: deptColor, width: 1.5),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: kProfileBlue,
+                              side: const BorderSide(color: Color(0xFFBDD5FF)),
+                              minimumSize: const Size.fromHeight(52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                            ),
+                            child: const Text('Annuler'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: kProfileBlue,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.fromHeight(52),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                            ),
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    final text = roleController.text.trim();
+                                    if (text.isEmpty) {
+                                      _showInfo("Veuillez saisir une spécialité.", isError: true);
+                                      return;
+                                    }
+                                    setDialogState(() => isSubmitting = true);
+                                    final success = await _submitNewRoleRequest(
+                                      departmentName,
+                                      text,
+                                    );
+                                    if (dialogCtx.mounted) {
+                                      if (success) {
+                                        Navigator.pop(dialogCtx);
+                                      } else {
+                                        setDialogState(() => isSubmitting = false);
+                                      }
+                                    }
+                                  },
+                            child: isSubmitting
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text('Soumettre'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -2321,9 +2500,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
       navigator.pop();
       return;
     }
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-      (route) => false,
+    // ProfileScreen is a shell tab — just switch back to Home tab.
+    TabNavigationService.goToHome(context: context);
+  }
+
+  void _openHome() => TabNavigationService.goToHome(context: context);
+
+  void _openOffers() => TabNavigationService.goToOffers(context: context);
+
+  void _openMessages() => TabNavigationService.goToMessages(context: context);
+
+  Widget _buildBottomNavBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: kProfileBorder)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x08071A3D),
+            blurRadius: 16,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: _ProfileBottomNavItem(
+                  icon: LucideIcons.home,
+                  label: 'Accueil',
+                  active: false,
+                  onTap: _openHome,
+                ),
+              ),
+              Expanded(
+                child: _ProfileBottomNavItem(
+                  icon: LucideIcons.briefcase,
+                  label: 'Offres',
+                  active: false,
+                  onTap: _openOffers,
+                ),
+              ),
+              Expanded(
+                child: UnreadMessagesNavItem(
+                  active: false,
+                  activeColor: kProfileBlue,
+                  inactiveColor: kProfileMuted,
+                  indicatorColor: kProfileBlue,
+                  onTap: _openMessages,
+                ),
+              ),
+              Expanded(
+                child: _ProfileBottomNavItem(
+                  icon: LucideIcons.user,
+                  label: 'Profil',
+                  active: true,
+                  onTap: () {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -2555,18 +2797,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   IconData _specialtyIcon(String value) {
     final lower = value.toLowerCase();
-    if (lower.contains('plomberie')) return LucideIcons.waves;
+    if (lower.contains('bricolage') || lower.contains('handy')) return LucideIcons.hammer;
+    if (lower.contains('jardin')) return LucideIcons.flower2;
+    if (lower.contains('aide')) return LucideIcons.sparkles;
+    if (lower.contains('plomberie') || lower.contains('plumb')) return LucideIcons.droplets;
     if (lower.contains('electric')) return LucideIcons.zap;
-    if (lower.contains('chauff')) return LucideIcons.sunMedium;
+    if (lower.contains('chauff') || lower.contains('climat')) return LucideIcons.sunMedium;
     if (lower.contains('maconnerie')) return LucideIcons.squareStack;
     if (lower.contains('menuiserie')) return LucideIcons.ruler;
     if (lower.contains('peinture')) return LucideIcons.paintbrush2;
-    if (lower.contains('transport')) return LucideIcons.briefcase;
+    if (lower.contains('soudure')) return LucideIcons.flame;
+    if (lower.contains('transport') || lower.contains('bagage')) return LucideIcons.briefcase;
     if (lower.contains('couloir')) return LucideIcons.hotel;
-    if (lower.contains('housekeeping')) return LucideIcons.home;
+    if (lower.contains('housekeeping') || lower.contains('chambre')) return LucideIcons.bedSingle;
     if (lower.contains('linge')) return LucideIcons.shirt;
-    if (lower.contains('nettoyage')) return LucideIcons.sparkles;
-    return LucideIcons.badgeCheck;
+    if (lower.contains('nettoyage') || lower.contains('menage')) return LucideIcons.sparkles;
+    return LucideIcons.wrench;
   }
 
   String _completionStepLabel(ProfileSection section) {
@@ -2601,25 +2847,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  InkWell(
-                    onTap: _handleBack,
-                    borderRadius: BorderRadius.circular(18),
-                    child: Ink(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: _handleBack,
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.14),
+                        child: Ink(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                          ),
+                          child: const Icon(
+                            LucideIcons.arrowLeft,
+                            color: Colors.white,
+                            size: 22,
+                          ),
                         ),
                       ),
-                      child: const Icon(
-                        LucideIcons.arrowLeft,
-                        color: Colors.white,
-                        size: 22,
+                      const Spacer(),
+                      InkWell(
+                        onTap: _openMessages,
+                        borderRadius: BorderRadius.circular(18),
+                        child: Ink(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                          ),
+                          child: const Icon(
+                            LucideIcons.messageSquare,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   const Spacer(),
                   const Text(
@@ -2768,16 +3039,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             color: kProfileBlue,
                             background: kProfileLightBlue,
                           ),
-                        _summaryChip(
-                          icon: LucideIcons.fileWarning,
-                          text: _cvStatusText(),
-                          color: _cvFileName == null
-                              ? kProfileWarning
-                              : kProfileSuccess,
-                          background: _cvFileName == null
-                              ? const Color(0xFFFFF4EB)
-                              : const Color(0xFFEFFDF5),
-                        ),
+                        if (_cvFileName != null)
+                          _summaryChip(
+                            icon: LucideIcons.fileCheck2,
+                            text: _cvStatusText(),
+                            color: kProfileSuccess,
+                            background: const Color(0xFFEFFDF5),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -3021,17 +3289,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : CrossFadeState.showFirst,
               firstChild: const SizedBox.shrink(),
               secondChild: Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FBFF),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFFDCE8F8)),
-                  ),
-                  child: _buildSectionContent(),
-                ),
+                padding: const EdgeInsets.only(top: 12),
+                child: _buildSectionContent(),
               ),
             ),
           ],
@@ -3416,13 +3675,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildPostActuelCard() {
     return InkWell(
       onTap: _updateCurrentPost,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: const Color(0xFFF8FBFF),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: kProfileBorder),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3430,8 +3689,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 32,
+                  height: 32,
                   decoration: const BoxDecoration(
                     color: kProfileLightBlue,
                     shape: BoxShape.circle,
@@ -3439,7 +3698,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: const Icon(
                     LucideIcons.briefcase,
                     color: kProfileBlue,
-                    size: 16,
+                    size: 15,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -3456,23 +3715,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Icon(LucideIcons.edit3, color: kProfileMuted, size: 14),
               ],
             ),
-            const SizedBox(height: 10),
-            _profileDetailRow(
-              LucideIcons.building,
-              'Lieu',
-              _displayJobValue(_jobLocation),
-            ),
-            const SizedBox(height: 6),
-            _profileDetailRow(
-              LucideIcons.mapPin,
-              'Adresse',
-              _displayJobValue(_jobAddress),
-            ),
-            const SizedBox(height: 6),
-            _profileDetailRow(
-              LucideIcons.calendarDays,
-              'Depuis le',
-              _displayJobValue(_jobStartDate),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 42),
+              child: Column(
+                children: [
+                  _profileDetailRow(
+                    LucideIcons.building,
+                    'Lieu',
+                    _displayJobValue(_jobLocation),
+                  ),
+                  const SizedBox(height: 4),
+                  _profileDetailRow(
+                    LucideIcons.mapPin,
+                    'Adresse',
+                    _displayJobValue(_jobAddress),
+                  ),
+                  const SizedBox(height: 4),
+                  _profileDetailRow(
+                    LucideIcons.calendarDays,
+                    'Depuis le',
+                    _displayJobValue(_jobStartDate),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -3531,7 +3797,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _InfoMatrixData(
         icon: LucideIcons.phone,
         label: 'Telephone',
-        value: _displayValue(_phone),
+        value: _displayValue(_formattedPhoneDisplay()),
         onTap: _editPhoneNumber,
       ),
       _InfoMatrixData(
@@ -3545,9 +3811,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       children: [
         for (var i = 0; i < items.length; i++) ...[
           _buildMatrixField(items[i], fullWidth: true),
-          if (i != items.length - 1) const SizedBox(height: 10),
+          if (i != items.length - 1) const SizedBox(height: 8),
         ],
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         _buildPostActuelCard(),
       ],
     );
@@ -3564,25 +3830,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
           width: cardWidth,
           child: InkWell(
             onTap: item.onTap,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             child: Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FBFF),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: kProfileBorder),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 32,
+                    height: 32,
                     decoration: const BoxDecoration(
                       color: kProfileLightBlue,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(item.icon, color: kProfileBlue, size: 16),
+                    child: Icon(item.icon, color: kProfileBlue, size: 15),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -3593,7 +3859,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           item.label,
                           style: const TextStyle(
                             color: kProfileMuted,
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -3955,6 +4221,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             ...specialties.map((spec) {
               final isSelected = _selectedSpecialties.contains(spec);
+              final isPending = _pendingRoles.contains(spec);
               return InkWell(
                 onTap: _isRoleEditingLocked
                     ? _showRoleLockedMessage
@@ -3968,10 +4235,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? color.withValues(alpha: 0.14)
-                        : const Color(0xFFF8FBFF),
+                        : (isPending
+                            ? const Color(0xFFFFF8E7)
+                            : const Color(0xFFF8FBFF)),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: isSelected ? color : kProfileBorder,
+                      color: isSelected
+                          ? color
+                          : (isPending
+                              ? const Color(0xFFF59E0B)
+                              : kProfileBorder),
                     ),
                   ),
                   child: Row(
@@ -3980,25 +4253,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Icon(
                         _specialtyIcon(spec),
                         size: 15,
-                        color: isSelected ? color : kProfileMuted,
+                        color: isSelected
+                            ? color
+                            : (isPending
+                                ? const Color(0xFFD97706)
+                                : kProfileMuted),
                       ),
                       const SizedBox(width: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 170),
-                        child: Text(
-                          spec,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isSelected ? color : kProfileText,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      Text(
+                        isPending ? '$spec (En attente)' : spec,
+                        style: TextStyle(
+                          color: isSelected
+                              ? color
+                              : (isPending
+                                  ? const Color(0xFF92400E)
+                                  : kProfileText),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       if (isSelected) ...[
-                        const SizedBox(width: 8),
-                        Icon(LucideIcons.checkCircle2, size: 15, color: color),
+                        const SizedBox(width: 6),
+                        Icon(LucideIcons.check, size: 14, color: color),
                       ],
                     ],
                   ),
@@ -4030,7 +4306,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      _isRoleEditingLocked ? 'Verrouille' : 'Ajouter',
+                      _isRoleEditingLocked ? 'Verrouillé' : 'Ajouter',
                       style: TextStyle(
                         color: color,
                         fontSize: 12.5,
@@ -4070,27 +4346,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: (isSelected || isStored)
-                        ? kProfileBlue.withValues(
-                            alpha: isSelected ? 0.18 : 0.12,
-                          )
-                        : Colors.white,
+                    color: isSelected
+                        ? kProfileBlue.withValues(alpha: 0.18)
+                        : isStored
+                            ? kProfileBlue.withValues(alpha: 0.08)
+                            : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: (isSelected || isStored)
+                      color: isSelected
                           ? kProfileBlue
-                          : kProfileBorder,
+                          : isStored
+                              ? kProfileBlue.withValues(alpha: 0.5)
+                              : kProfileBorder,
+                      width: isSelected ? 1.8 : 1.0,
                     ),
                   ),
-                  child: Text(
-                    _weekdayShortLabel(day),
-                    style: TextStyle(
-                      color: (isSelected || isStored)
-                          ? kProfileBlue
-                          : kProfileText,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _weekdayShortLabel(day),
+                        style: TextStyle(
+                          color: (isSelected || isStored)
+                              ? kProfileBlue
+                              : kProfileText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (isStored) ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF16A34A),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               );
@@ -4102,16 +4397,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FBFF),
+                color: _quickAvailabilityIsUnavailable
+                    ? const Color(0xFFFFF1F2)
+                    : const Color(0xFFF8FBFF),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFDCE8F8)),
+                border: Border.all(
+                  color: _quickAvailabilityIsUnavailable
+                      ? const Color(0xFFFECACA)
+                      : const Color(0xFFDCE8F8),
+                ),
               ),
               child: Text(
-                hasSavedSelection
-                    ? '${_weekdayShortLabel(selectedDay)} - ${_quickAvailabilityAllDay ? 'Toujours disponible' : '${_formatTimeOfDay(_quickAvailabilityFrom)} - ${_formatTimeOfDay(_quickAvailabilityTo)}'}'
-                    : '${_weekdayShortLabel(selectedDay)} - Nouvelle disponibilite',
-                style: const TextStyle(
-                  color: kProfileText,
+                _quickAvailabilityIsUnavailable
+                    ? '${_weekdayShortLabel(selectedDay)} - Indisponible (Pas de creneau)'
+                    : (hasSavedSelection
+                        ? '${_weekdayShortLabel(selectedDay)} - ${_quickAvailabilityAllDay ? 'Toujours disponible' : '${_formatTimeOfDay(_quickAvailabilityFrom)} - ${_formatTimeOfDay(_quickAvailabilityTo)}'}'
+                        : '${_weekdayShortLabel(selectedDay)} - Non enregistre (Nouveau creneau)'),
+                style: TextStyle(
+                  color: _quickAvailabilityIsUnavailable
+                      ? const Color(0xFF991B1B)
+                      : kProfileText,
                   fontSize: 12.8,
                   fontWeight: FontWeight.w700,
                   height: 1.35,
@@ -4125,25 +4430,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Expanded(
                 child: _compactModePill(
                   label: 'Toujours',
-                  selected: _quickAvailabilityAllDay,
+                  selected: !_quickAvailabilityIsUnavailable &&
+                      _quickAvailabilityAllDay,
                   onTap: () {
-                    setState(() => _quickAvailabilityAllDay = true);
+                    setState(() {
+                      _quickAvailabilityIsUnavailable = false;
+                      _quickAvailabilityAllDay = true;
+                    });
                   },
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _compactModePill(
                   label: 'Horaire',
-                  selected: !_quickAvailabilityAllDay,
+                  selected: !_quickAvailabilityIsUnavailable &&
+                      !_quickAvailabilityAllDay,
                   onTap: () {
-                    setState(() => _quickAvailabilityAllDay = false);
+                    setState(() {
+                      _quickAvailabilityIsUnavailable = false;
+                      _quickAvailabilityAllDay = false;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _compactModePill(
+                  label: 'Indisponible',
+                  selected: _quickAvailabilityIsUnavailable,
+                  isDestructive: true,
+                  onTap: () {
+                    setState(() {
+                      _quickAvailabilityIsUnavailable = true;
+                    });
                   },
                 ),
               ),
             ],
           ),
-          if (!_quickAvailabilityAllDay) ...[
+          if (!_quickAvailabilityIsUnavailable &&
+              !_quickAvailabilityAllDay) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -4171,7 +4498,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: ElevatedButton(
               onPressed: _saveQuickAvailability,
               style: ElevatedButton.styleFrom(
-                backgroundColor: kProfileBlue,
+                backgroundColor: _quickAvailabilityIsUnavailable
+                    ? const Color(0xFFEF4444)
+                    : kProfileBlue,
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(
@@ -4179,13 +4508,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               child: Text(
-                hasSavedSelection
-                    ? 'Modifier la disponibilite'
-                    : 'Confirmer la disponibilite',
+                _quickAvailabilityIsUnavailable
+                    ? 'Marquer comme indisponible'
+                    : (hasSavedSelection
+                        ? 'Modifier la disponibilite'
+                        : 'Confirmer la disponibilite'),
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
           ),
+          if (hasSavedSelection &&
+              !_quickAvailabilityIsUnavailable &&
+              selectedDay != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _removeQuickAvailabilityDay(selectedDay),
+                icon: const Icon(
+                  LucideIcons.trash2,
+                  size: 16,
+                  color: Color(0xFFEF4444),
+                ),
+                label: Text(
+                  'Marquer ${_weekdayShortLabel(selectedDay)} comme indisponible',
+                  style: const TextStyle(
+                    color: Color(0xFFEF4444),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFEF4444),
+                  side: const BorderSide(color: Color(0xFFFECACA)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -4282,23 +4645,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String label,
     required bool selected,
     required VoidCallback onTap,
+    bool isDestructive = false,
   }) {
+    final activeBg = isDestructive ? const Color(0xFFFEE2E2) : kProfileBlue;
+    final activeBorder =
+        isDestructive ? const Color(0xFFEF4444) : kProfileBlue;
+    final activeText = isDestructive ? const Color(0xFFDC2626) : Colors.white;
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
         height: 44,
         decoration: BoxDecoration(
-          color: selected ? kProfileBlue : Colors.white,
+          color: selected ? activeBg : Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: selected ? kProfileBlue : kProfileBorder),
+          border: Border.all(
+            color: selected ? activeBorder : kProfileBorder,
+          ),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? Colors.white : kProfileText,
-            fontSize: 13,
+            color: selected ? activeText : kProfileText,
+            fontSize: 12.5,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -4590,6 +4961,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kProfilePageBg,
+      bottomNavigationBar: widget.completionMode ? null : _buildBottomNavBar(),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: kProfileBlue))
           : Stack(
@@ -4629,12 +5001,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         section: ProfileSection.personal,
                                         icon: LucideIcons.user,
                                         title: 'Informations personnelles',
-                                      ),
-                                      const SizedBox(height: 8),
-                                      _buildSectionCard(
-                                        section: ProfileSection.cv,
-                                        icon: LucideIcons.fileText,
-                                        title: 'CV et documents',
                                       ),
                                       const SizedBox(height: 8),
                                     ],
@@ -4692,4 +5058,56 @@ class _InfoMatrixData {
     required this.value,
     this.onTap,
   });
+}
+
+class _ProfileBottomNavItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _ProfileBottomNavItem({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? kProfileBlue : kProfileMuted;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 21),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 12.5,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 5),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: active ? 26 : 0,
+              height: 3,
+              decoration: BoxDecoration(
+                color: kProfileBlue,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

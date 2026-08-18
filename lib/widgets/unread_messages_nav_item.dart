@@ -62,6 +62,14 @@ class _UnreadMessagesNavItemState extends State<UnreadMessagesNavItem> {
                 if (snapshot.hasData) {
                   hasUnread = snapshot.data!.docs.any((doc) {
                     final data = doc.data() as Map<String, dynamic>;
+                    final workerId = (data['workerId'] as String?)?.trim();
+                    final managerId = (data['managerId'] as String?)?.trim();
+                    if (workerId != null && workerId.isNotEmpty && workerId != _uid) {
+                      return false;
+                    }
+                    if ((workerId == null || workerId.isEmpty) && managerId == _uid) {
+                      return false;
+                    }
                     final lastMessageAt = data['lastMessageAt'];
                     if (lastMessageAt is! Timestamp) return false;
                     final lastReadAt = data['lastReadAt'];

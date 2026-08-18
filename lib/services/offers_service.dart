@@ -6,6 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/manager_offer.dart';
 import '../models/offer_application.dart';
 import 'vps_media_service.dart';
@@ -21,11 +23,37 @@ class OffersService {
   String? get _uid => _auth.currentUser?.uid;
 
   Future<WorkerProfile?> loadWorkerProfile() async {
-    final uid = _uid;
-    if (uid == null) return null;
+    var uid = _uid;
+    if (uid == null || uid.isEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      uid = prefs.getString('userId');
+    }
+    if (uid == null || uid.isEmpty) return null;
     final doc = await _firestore.collection('profiles').doc(uid).get();
     if (!doc.exists || doc.data() == null) return null;
     return WorkerProfile.fromFirestore(doc);
+  }
+
+  static String normalizeDepartmentKey(String dept) {
+    final d = dept
+        .trim()
+        .toLowerCase()
+        .replaceAll('é', 'e')
+        .replaceAll('è', 'e')
+        .replaceAll('ê', 'e')
+        .replaceAll('à', 'a')
+        .replaceAll('ç', 'c')
+        .replaceAll('œ', 'oe')
+        .replaceAll('ô', 'o');
+
+    if (d.contains('general') || d.contains('maintenance')) return 'maintenance';
+    if (d.contains('main') || d.contains('skilled') || d.contains('qualifi')) return 'skilled';
+    if (d.contains('chambre') || d.contains('room')) return 'room_attendant';
+    if (d.contains('houseman')) return 'houseman';
+    if (d.contains('concierge')) return 'concierge';
+    if (d.contains('menage') || d.contains('housekeeping')) return 'housekeeping';
+
+    return d;
   }
 
   Future<List<ManagerOffer>> loadOffersForWorker(
@@ -36,14 +64,40 @@ class OffersService {
     double maxDistanceKm = 35,
   }) async {
     final normalizedDepartment = department.trim().toLowerCase();
-    final snapshot = await _firestore.collection('offers').get();
+    final workerDeptKey = normalizeDepartmentKey(department);
+
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _firestore
+          .collection('offers')
+          .where('status', whereNotIn: ['assigned', 'completed', 'cancelled'])
+          .get();
+    } catch (_) {
+      try {
+        snapshot = await _firestore.collection('offers').get();
+      } catch (e) {
+        return const <ManagerOffer>[];
+      }
+    }
+
     final offers = snapshot.docs
         .map((doc) => ManagerOffer.fromFirestore(doc))
         .where((offer) {
           if (offer.status != OfferStatus.open) {
             return false;
           }
-          if (normalizedDepartment.isNotEmpty &&
+          final offerDeptKey = normalizeDepartmentKey(offer.department);
+          final isTargetStayfixJob =
+              (offer.targetApp ?? '').trim().toLowerCase() == 'stayfix_job';
+
+          final isDepartmentUnset = normalizedDepartment.isEmpty ||
+              normalizedDepartment == 'non défini' ||
+              normalizedDepartment == 'non definie';
+
+          if (!isDepartmentUnset &&
+              !isTargetStayfixJob &&
+              workerDeptKey.isNotEmpty &&
+              offerDeptKey != workerDeptKey &&
               offer.department.trim().toLowerCase() != normalizedDepartment) {
             return false;
           }
@@ -88,16 +142,30 @@ class OffersService {
   }
 
   Future<List<ManagerOffer>> loadManagerCreatedOffersForStayfixJob() async {
-    final snapshot = await _firestore.collection('offers').get();
-    // Filter in Dart so offers remain visible regardless of whether the manager
-    // app writes 'open', 'active', or 'published' — only exclude terminal states.
-    // ManagerOffer._parseStatus() maps any unrecognised value to OfferStatus.open,
-    // so 'active' and 'published' are treated as open automatically.
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _firestore
+          .collection('offers')
+          .where('targetApp', isEqualTo: 'stayfix_job')
+          .get();
+    } catch (_) {
+      try {
+        snapshot = await _firestore.collection('offers').get();
+      } catch (e) {
+        return const <ManagerOffer>[];
+      }
+    }
+
     final offers = snapshot.docs
         .map((doc) => ManagerOffer.fromFirestore(doc))
+        .where((offer) {
+          final isTargetStayfixJob =
+              (offer.targetApp ?? '').trim().toLowerCase() == 'stayfix_job';
+          final isOpen = offer.status == OfferStatus.open;
+          return isTargetStayfixJob || isOpen;
+        })
         .where(
           (offer) =>
-              (offer.targetApp ?? '').trim().toLowerCase() == 'stayfix_job' &&
               offer.status != OfferStatus.assigned &&
               offer.status != OfferStatus.completed &&
               offer.status != OfferStatus.cancelled,
@@ -108,10 +176,13 @@ class OffersService {
   }
 
   Future<List<ManagerOffer>> loadMyAssignedOffers(String workerUid) async {
-    final snapshot = await _firestore.collection('offers').get();
+    // Server-side filter: only fetch offers assigned to this worker.
+    final snapshot = await _firestore
+        .collection('offers')
+        .where('assignedWorkerId', isEqualTo: workerUid)
+        .get();
     final offers = snapshot.docs
         .map((doc) => ManagerOffer.fromFirestore(doc))
-        .where((offer) => offer.assignedWorkerId == workerUid)
         .toList();
     offers.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return offers;
@@ -120,16 +191,21 @@ class OffersService {
   Future<List<WorkerOffer>> loadMyPublishedOffers() async {
     final uid = _uid;
     if (uid == null) return const <WorkerOffer>[];
+    // Server-side filter by workerId on both collections to avoid full scans.
     final results = await Future.wait([
-      _firestore.collection('worker_offers').get(),
-      _firestore.collection('workers offers').get(),
+      _firestore
+          .collection('worker_offers')
+          .where('workerId', isEqualTo: uid)
+          .get(),
+      _firestore
+          .collection('workers offers')
+          .where('workerId', isEqualTo: uid)
+          .get(),
     ]);
     final byId = <String, WorkerOffer>{};
     for (final snapshot in results) {
       for (final doc in snapshot.docs) {
-        final offer = WorkerOffer.fromDocument(doc);
-        if (offer.workerId != uid) continue;
-        byId[doc.id] = offer;
+        byId[doc.id] = WorkerOffer.fromDocument(doc);
       }
     }
     final offers = byId.values.toList();
@@ -161,9 +237,7 @@ class OffersService {
   }) async {
     final uid = _uid;
     if (uid == null) throw StateError('Utilisateur non connecté');
-    if (worker.address.trim().isEmpty ||
-        worker.addressLatitude == null ||
-        worker.addressLongitude == null) {
+    if (worker.address.trim().isEmpty) {
       throw const AddressRequiredException();
     }
 
@@ -363,12 +437,14 @@ class OffersService {
   Future<bool> hasAlreadyApplied(String offerId) async {
     final uid = _uid;
     if (uid == null) return false;
-    final snapshot = await _firestore.collection('offer_applications').get();
-    return snapshot.docs.any((doc) {
-      final data = doc.data();
-      return (data['offerId'] as String? ?? '') == offerId &&
-          (data['workerId'] as String? ?? '') == uid;
-    });
+    // Server-side: filter by both offerId and workerId, stop at first match.
+    final snapshot = await _firestore
+        .collection('offer_applications')
+        .where('offerId', isEqualTo: offerId)
+        .where('workerId', isEqualTo: uid)
+        .limit(1)
+        .get();
+    return snapshot.docs.isNotEmpty;
   }
 
   Future<void> applyToOffer({
@@ -404,12 +480,18 @@ class OffersService {
   Future<Set<String>> loadAppliedOfferIds() async {
     final uid = _uid;
     if (uid == null) return {};
-    final snapshot = await _firestore.collection('offer_applications').get();
-    return snapshot.docs
-        .where((doc) => (doc.data()['workerId'] as String? ?? '') == uid)
-        .map((doc) => doc.data()['offerId'] as String? ?? '')
-        .where((id) => id.isNotEmpty)
-        .toSet();
+    try {
+      final snapshot = await _firestore
+          .collection('offer_applications')
+          .where('workerId', isEqualTo: uid)
+          .get();
+      return snapshot.docs
+          .map((doc) => doc.data()['offerId'] as String? ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+    } catch (_) {
+      return {};
+    }
   }
 
   Future<File> _compressOfferImageIfNeeded(File imageFile) async {
@@ -595,13 +677,31 @@ class WorkerProfile {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
+  static double? _parseCoord(dynamic val) {
+    if (val == null) return null;
+    if (val is num) return val.toDouble();
+    if (val is String) return double.tryParse(val.trim());
+    return null;
+  }
+
   factory WorkerProfile.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final data = doc.data()!;
-    final address = (data['address'] as String? ?? '').trim();
+    final rawAddress = (data['address'] as String? ?? '').trim();
+    final jobAddress = (data['jobAddress'] as String? ?? '').trim();
+    final address = rawAddress.isNotEmpty ? rawAddress : jobAddress;
     final city = _extractAddressPart(address, offsetFromEnd: 3);
     final region = _extractAddressPart(address, offsetFromEnd: 2);
+
+    final lat = _parseCoord(data['addressLatitude']) ??
+        _parseCoord(data['latitude']) ??
+        _parseCoord(data['lat']) ??
+        _parseCoord(data['jobAddressLatitude']);
+    final lng = _parseCoord(data['addressLongitude']) ??
+        _parseCoord(data['longitude']) ??
+        _parseCoord(data['lng']) ??
+        _parseCoord(data['jobAddressLongitude']);
 
     return WorkerProfile(
       uid: doc.id,
@@ -617,8 +717,8 @@ class WorkerProfile {
       photoBase64: data['photoBase64'] as String?,
       photoUrl: VpsMediaService.resolveProfileImageUrl(data),
       address: address,
-      addressLatitude: (data['addressLatitude'] as num?)?.toDouble(),
-      addressLongitude: (data['addressLongitude'] as num?)?.toDouble(),
+      addressLatitude: lat,
+      addressLongitude: lng,
       availableWeekDays: _intList(data['availableWeekDays']),
       availabilitySlots: _mapList(data['availabilitySlots']),
       city: city,

@@ -6,7 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import 'home_screen.dart';
+import 'package:intl_phone_field/country_picker_dialog.dart';
+import 'package:intl_phone_field/intl_phone_field.dart';
+
+import 'main_shell.dart';
 
 const kPrimaryBlue = Color(0xFF2563EB);
 const kBrightBlue = Color(0xFF0F63FF);
@@ -136,6 +139,237 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
     'Assistance VIP': LucideIcons.star,
   };
 
+  Future<Map<String, String>?> _promptPhoneModal(BuildContext context) async {
+    final phoneController = TextEditingController();
+    String phoneComplete = '';
+    String phoneCountryIso = 'CA';
+    String phoneDialCode = '1';
+    String? errorText;
+
+    final result = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+              ),
+              child: SafeArea(
+                top: false,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD7E4FF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: kLightBlue,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Icon(
+                          LucideIcons.phone,
+                          color: kBrightBlue,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Numéro de téléphone requis',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: kNavy,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Pour meubler votre profil et finaliser la création de votre compte, veuillez indiquer votre numéro de téléphone.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: kBody,
+                          fontSize: 14,
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Theme(
+                        data: Theme.of(context).copyWith(
+                          canvasColor: Colors.white,
+                          dialogTheme: DialogThemeData(
+                            backgroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                        ),
+                        child: IntlPhoneField(
+                          controller: phoneController,
+                          initialCountryCode: 'CA',
+                          disableLengthCheck: true,
+                          style: const TextStyle(
+                            color: kNavy,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          dropdownTextStyle: const TextStyle(
+                            color: kNavy,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          pickerDialogStyle: PickerDialogStyle(
+                            backgroundColor: Colors.white,
+                            countryNameStyle: const TextStyle(
+                              color: kNavy,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            countryCodeStyle: const TextStyle(
+                              color: kSecondary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            listTileDivider: const Divider(
+                              thickness: 1,
+                              height: 1,
+                              color: Color(0xFFE6EEFB),
+                            ),
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Numéro de téléphone *',
+                            hintStyle: const TextStyle(
+                              color: Color(0xFF8B98B3),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            filled: true,
+                            fillColor: const Color(0xFFF8FBFF),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(color: kBrightBlue, width: 1.5),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 16,
+                            ),
+                          ),
+                          dropdownIcon: const Icon(
+                            LucideIcons.chevronDown,
+                            color: kSecondary,
+                            size: 20,
+                          ),
+                          flagsButtonPadding: const EdgeInsets.only(left: 14),
+                          showCountryFlag: true,
+                          onChanged: (phone) {
+                            phoneComplete = phone.completeNumber;
+                            phoneCountryIso = phone.countryISOCode;
+                            phoneDialCode = phone.countryCode.replaceAll('+', '');
+                            if (errorText != null) {
+                              setModalState(() => errorText = null);
+                            }
+                          },
+                          onCountryChanged: (country) {
+                            phoneCountryIso = country.code;
+                            phoneDialCode = country.dialCode;
+                            phoneComplete = '+${country.dialCode}${phoneController.text.trim()}';
+                          },
+                        ),
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            errorText!,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final number = phoneController.text.trim();
+                            if (number.isEmpty) {
+                              setModalState(() {
+                                errorText = 'Veuillez saisir votre numéro de téléphone.';
+                              });
+                              return;
+                            }
+                            final fullPhone = phoneComplete.isNotEmpty
+                                ? phoneComplete
+                                : '+$phoneDialCode$number';
+                            Navigator.pop(ctx, {
+                              'phone': fullPhone,
+                              'phoneNational': number,
+                              'phoneCountryIso': phoneCountryIso,
+                              'phoneDialCode': phoneDialCode,
+                            });
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kBrightBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          child: const Text(
+                            'Valider et continuer',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    phoneController.dispose();
+    return result;
+  }
+
   Future<void> _saveSelection() async {
     if (_selectedDepartment == null) return;
     setState(() => _isLoading = true);
@@ -143,21 +377,61 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        await FirebaseFirestore.instance
+        final docRef = FirebaseFirestore.instance
             .collection('profiles')
-            .doc(user.uid)
-            .update({
-              'department': _selectedDepartment,
-              'specialties': _selectedSpecialties,
-              'departmentExperienceYears': _departmentExperienceYears ?? 0,
-              'specialtyExperienceYears': {},
-            });
+            .doc(user.uid);
+        final docSnap = await docRef.get();
+        final profileData = docSnap.data() ?? <String, dynamic>{};
+        final existingPhone = (profileData['phone'] as String?)?.trim() ?? '';
+        final userAuthPhone = (user.phoneNumber ?? '').trim();
+
+        String finalPhone =
+            existingPhone.isNotEmpty ? existingPhone : userAuthPhone;
+        Map<String, String>? extraPhoneData;
+
+        if (finalPhone.isEmpty) {
+          if (!mounted) return;
+          setState(() => _isLoading = false);
+          extraPhoneData = await _promptPhoneModal(context);
+          if (extraPhoneData == null ||
+              extraPhoneData['phone']!.trim().isEmpty) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Le numéro de téléphone est obligatoire pour finaliser la création de votre compte.',
+                  ),
+                  backgroundColor: Colors.redAccent,
+                ),
+              );
+            }
+            return;
+          }
+          finalPhone = extraPhoneData['phone']!;
+          setState(() => _isLoading = true);
+        }
+
+        final updateMap = <String, dynamic>{
+          'department': _selectedDepartment,
+          'specialties': _selectedSpecialties,
+          'departmentExperienceYears': _departmentExperienceYears ?? 0,
+          'specialtyExperienceYears': {},
+          'phone': finalPhone,
+        };
+
+        if (extraPhoneData != null) {
+          updateMap['phoneNational'] = extraPhoneData['phoneNational'];
+          updateMap['phoneCountryIso'] = extraPhoneData['phoneCountryIso'];
+          updateMap['phoneDialCode'] = extraPhoneData['phoneDialCode'];
+        }
+
+        await docRef.set(updateMap, SetOptions(merge: true));
 
         if (mounted) {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(
-              builder: (_) => const HomeScreen(requireAuth: false),
+              builder: (_) => const MainShell(),
             ),
           );
         }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
@@ -10,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_screen.dart';
 import 'privacy_policy_screen.dart';
+import '../services/app_notification_service.dart';
+import '../services/push_notification_service.dart';
 import '../utils/profile_formatters.dart';
 import '../widgets/address_picker.dart';
 import '../widgets/premium_bottom_sheets.dart';
@@ -57,10 +60,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _coordonneesDirty = false;
   bool _privacyDirty = false;
   bool _eligibilityDirty = false;
+  bool _notificationSoundEnabled = true;
   bool _speaksFrench = false;
   bool _speaksEnglish = false;
   bool _speaksArabic = false;
   bool _speaksSpanish = false;
+  String _textSize = 'grand';
   bool? _privacyAccepted;
   bool? _referredByEmployee;
   bool? _authorizedToWorkCanada;
@@ -70,12 +75,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _phoneComplete = '';
   String _phoneCountryIso = 'CA';
   String _phoneDialCode = '1';
-  String _expandedSection = 'danger';
+  String _expandedSection = '';
   bool _didTriggerInitialAddressPicker = false;
   Map<String, dynamic> _existingCvQuestionnaire = {};
   double? _addressLatitude;
   double? _addressLongitude;
   bool _isDeletingAccount = false;
+  bool _showDeleteButton = false;
 
   @override
   void initState() {
@@ -84,6 +90,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final soundPref = prefs.getBool('notification_sound_enabled') ?? true;
+    _notificationSoundEnabled = soundPref;
+
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       final doc = await FirebaseFirestore.instance
@@ -143,6 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               data['speaksArabic'] as bool? ?? storedLanguages.contains('arabic');
           _speaksSpanish =
               data['speaksSpanish'] as bool? ?? storedLanguages.contains('spanish');
+          _textSize = (data['textSize'] as String?) ?? 'grand';
         });
       }
       if (mounted) {
@@ -180,7 +191,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String _composePhoneNumber(String dialCode, String nationalNumber) {
     final cleanDialCode = dialCode.replaceAll('+', '').trim();
-    final cleanNumber = nationalNumber.trim();
+    final cleanNumber = cleanLocalPhoneNumber(nationalNumber, dialCode);
+    if (cleanNumber.isEmpty) return '';
     return cleanDialCode.isEmpty ? cleanNumber : '+$cleanDialCode$cleanNumber';
   }
 
@@ -1146,6 +1158,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await prefs.remove('isLoggedIn');
       await prefs.remove('userId');
       await GoogleSignIn().signOut().catchError((_) => null);
+      try { await PushNotificationService.removeTokenForCurrentUser(); } catch (_) {}
       await FirebaseAuth.instance.signOut();
 
       if (!mounted) return;
@@ -1582,13 +1595,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _showPhoneEditorSheet() async {
-    final localController = TextEditingController(text: _phoneCtrl.text);
     var localDialCode = _phoneDialCode.isNotEmpty ? _phoneDialCode : '1';
     var localCountryIso = _resolvedPhoneCountryIso();
-    var localComplete = _composePhoneNumber(
-      localDialCode,
-      localController.text,
-    );
+    final initialLocalNumber =
+        cleanLocalPhoneNumber(_phoneCtrl.text, localDialCode);
+    final localController = TextEditingController(text: initialLocalNumber);
+    var localComplete = initialLocalNumber.isEmpty
+        ? ''
+        : _composePhoneNumber(
+            localDialCode,
+            initialLocalNumber,
+          );
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1729,16 +1746,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         width: double.infinity,
                         child: ElevatedButton(
                           onPressed: () {
+                            final rawEntered = localController.text.trim();
+                            final cleaned = cleanLocalPhoneNumber(
+                              rawEntered,
+                              localDialCode,
+                            );
                             setState(() {
-                              _phoneCtrl.text = localController.text.trim();
+                              _phoneCtrl.text = cleaned;
                               _phoneCountryIso = localCountryIso;
                               _phoneDialCode = localDialCode;
-                              _phoneComplete = localComplete.isNotEmpty
-                                  ? localComplete
-                                  : _composePhoneNumber(
-                                      localDialCode,
-                                      _phoneCtrl.text,
-                                    );
+                              _phoneComplete = cleaned.isEmpty
+                                  ? ''
+                                  : (localComplete.isNotEmpty
+                                      ? localComplete
+                                      : _composePhoneNumber(
+                                          localDialCode,
+                                          cleaned,
+                                        ));
                             });
                             Navigator.pop(context);
                           },
@@ -2123,9 +2147,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _buildTextSizeSelector() {
+    final options = [
+      {'key': 'petit', 'label': 'Petit'},
+      {'key': 'normal', 'label': 'Normal'},
+      {'key': 'grand', 'label': 'Grand'},
+    ];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: kSettingsBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Taille du texte',
+            style: TextStyle(
+              color: kSettingsText,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: options.map((opt) {
+              final isSelected = _textSize == opt['key'];
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: InkWell(
+                    onTap: () => setState(() {
+                      _textSize = opt['key']!;
+                      _languagesDirty = true;
+                    }),
+                    borderRadius: BorderRadius.circular(14),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: isSelected ? const Color(0xFFEAA638) : kSettingsLightBlue,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isSelected ? const Color(0xFFD6982F) : kSettingsBorder,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          opt['label']!,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : kSettingsText,
+                            fontSize: 14,
+                            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLanguagesSection() {
     return Column(
       children: [
+        _buildTextSizeSelector(),
+        const SizedBox(height: 12),
         _languageTile(
           flag: '🇫🇷',
           label: 'Français',
@@ -2462,28 +2556,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFFECACA)),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(LucideIcons.triangleAlert, color: kSettingsRed, size: 20),
-              SizedBox(width: 10),
-              Text(
-                'Suppression definitive',
-                style: TextStyle(
-                  color: kSettingsText,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
           const Text(
-            'Supprimez votre compte directement depuis l application si vous ne souhaitez plus utiliser StayFix Job.',
+            'Options de gestion de la confidentialite et cloture de votre compte.',
             style: TextStyle(
               color: kSettingsBody,
               fontSize: 13.5,
@@ -2491,139 +2570,127 @@ class _SettingsScreenState extends State<SettingsScreen> {
               fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: (_isLoading || _isDeletingAccount)
-                  ? null
-                  : _deleteAccount,
-              icon: _isDeletingAccount
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(LucideIcons.trash2, size: 18),
-              label: Text(
-                _isDeletingAccount
-                    ? 'Suppression en cours...'
-                    : 'Supprimer mon compte',
+          const SizedBox(height: 12),
+          if (!_showDeleteButton)
+            InkWell(
+              onTap: () => setState(() => _showDeleteButton = true),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  'Afficher les options avancees de suppression',
+                  style: TextStyle(
+                    color: kSettingsMuted,
+                    fontSize: 12,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
               ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: kSettingsRed,
-                side: const BorderSide(color: Color(0xFFFCA5A5)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+            )
+          else ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: (_isLoading || _isDeletingAccount)
+                    ? null
+                    : _deleteAccount,
+                icon: _isDeletingAccount
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(LucideIcons.trash2, size: 18),
+                label: Text(
+                  _isDeletingAccount
+                      ? 'Suppression en cours...'
+                      : 'Supprimer mon compte',
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: kSettingsRed,
+                  side: const BorderSide(color: Color(0xFFFCA5A5)),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildDeleteAccountCallout() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFFF5F5), Color(0xFFFFF1F2)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFFECACA)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10FF4D4F),
-            blurRadius: 18,
-            offset: Offset(0, 8),
+
+
+  Widget _buildNotificationSection() {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: kSettingsBorder),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          child: Row(
             children: [
               Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: kSettingsLightBlue,
+                  shape: BoxShape.circle,
                 ),
                 child: const Icon(
-                  LucideIcons.shieldAlert,
-                  color: kSettingsRed,
-                  size: 24,
+                  LucideIcons.volume2,
+                  color: kSettingsBlue,
+                  size: 22,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                  children: const [
                     Text(
-                      'Suppression du compte',
+                      'Son des notifications',
                       style: TextStyle(
                         color: kSettingsText,
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    SizedBox(height: 4),
+                    SizedBox(height: 3),
                     Text(
-                      'Option visible dans l application pour supprimer definitivement votre compte et vos donnees principales.',
+                      'Effet sonore pièces de monnaie (Coins drop)',
                       style: TextStyle(
-                        color: kSettingsBody,
-                        fontSize: 13.2,
-                        height: 1.4,
+                        color: kSettingsMuted,
+                        fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
               ),
+              CupertinoSwitch(
+                value: _notificationSoundEnabled,
+                activeTrackColor: Colors.green,
+                onChanged: (val) async {
+                  setState(() => _notificationSoundEnabled = val);
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setBool('notification_sound_enabled', val);
+                  if (val) {
+                    // Use the same reliable method as the notification service
+                    unawaited(AppNotificationService.playNotificationSound());
+                  }
+                },
+              ),
             ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: (_isLoading || _isDeletingAccount)
-                  ? null
-                  : _deleteAccount,
-              icon: _isDeletingAccount
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(LucideIcons.trash2, size: 18),
-              label: Text(
-                _isDeletingAccount
-                    ? 'Suppression en cours...'
-                    : 'Supprimer mon compte maintenant',
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: kSettingsRed,
-                minimumSize: const Size.fromHeight(52),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -2637,14 +2704,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
         child: Column(
           children: [
-            _buildDeleteAccountCallout(),
-            const SizedBox(height: 14),
+
             _sectionShell(
               id: 'account',
               icon: LucideIcons.user,
               title: 'Compte',
               subtitle: 'Gerez vos informations de compte',
               child: _buildAccountSection(),
+            ),
+            const SizedBox(height: 14),
+            _sectionShell(
+              id: 'notifications',
+              icon: LucideIcons.bell,
+              title: 'Notifications & Son',
+              subtitle: 'Alertes sonores et effets',
+              child: _buildNotificationSection(),
             ),
             const SizedBox(height: 14),
             _sectionShell(

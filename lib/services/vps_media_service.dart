@@ -46,8 +46,8 @@ class VpsUploadedMedia {
 class VpsMediaService {
   VpsMediaService._();
 
-  static const String _fallbackBaseUrl = 'https://159.89.98.134:8080';
-  static const String _fallbackPublicUrl = 'https://159.89.98.134';
+  static const String _fallbackBaseUrl = 'https://media.stayfix.co';
+  static const String _fallbackPublicUrl = 'https://media.stayfix.co';
 
   static String _trimTrailingSlash(String raw) =>
       raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;

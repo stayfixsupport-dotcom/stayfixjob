@@ -11,6 +11,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../services/google_places_service.dart';
 import '../widgets/address_picker.dart';
 import 'home_screen.dart';
+import '../services/tab_navigation_service.dart';
 
 const kClockBlue = Color(0xFF0F63FF);
 const kClockDeepBlue = Color(0xFF2563EB);
@@ -594,10 +595,12 @@ class _ClockScreenState extends State<ClockScreen>
   }
 
   void _handleBack() {
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-      (route) => false,
-    );
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    TabNavigationService.goToHome(context: context);
   }
 
   BoxDecoration _whiteCardDecoration() {

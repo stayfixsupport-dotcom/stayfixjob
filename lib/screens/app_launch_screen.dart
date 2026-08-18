@@ -1,7 +1,13 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
+
+import 'auth_screen.dart';
+import 'role_selection_screen.dart';
+import 'terms_screen.dart';
 
 class AppLaunchScreen extends StatefulWidget {
   final Widget nextScreen;
@@ -39,18 +45,90 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
     _navigationTimer = Timer(duration, _goNext);
   }
 
-  void _goNext() {
+  Future<Widget> _resolveTargetScreen() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return const AuthScreen();
+    }
+
+    try {
+      // Try cache first for instant response on relaunch, then network.
+      final docFuture = FirebaseFirestore.instance
+          .collection('profiles')
+          .doc(user.uid)
+          .get(const GetOptions(source: Source.cache))
+          .catchError((_) => FirebaseFirestore.instance
+              .collection('profiles')
+              .doc(user.uid)
+              .get());
+
+      final doc = await docFuture.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          debugPrint('AppLaunch: Firestore timeout – going to nextScreen');
+          throw TimeoutException('profile fetch timed out');
+        },
+      );
+
+      if (!doc.exists) {
+        return const TermsScreen();
+      }
+
+      final data = doc.data() ?? <String, dynamic>{};
+      final termsAccepted = data['termsAccepted'] == true;
+      final dept = (data['department'] as String?)?.trim() ?? '';
+
+      // For concierge check, also use cache-first + timeout
+      DocumentSnapshot? userDoc;
+      try {
+        userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get(const GetOptions(source: Source.cache))
+            .catchError((_) => FirebaseFirestore.instance
+                .collection('users')
+                .doc(user.uid)
+                .get())
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {
+        userDoc = null;
+      }
+
+      final userData = (userDoc?.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final isConcierge = userData['accountType'] == 'concierge' &&
+          userData['appAccess'] == 'stayfix_job' &&
+          userData['status'] != 'deleted';
+
+      if (!termsAccepted) {
+        return TermsScreen(
+          nextScreen: isConcierge ? widget.nextScreen : null,
+        );
+      }
+
+      // Only force RoleSelectionScreen if department is not set.
+      // If phone is missing but department exists, let MainShell show the phone gate.
+      if (!isConcierge && dept.isEmpty) {
+        return const RoleSelectionScreen();
+      }
+
+      return widget.nextScreen;
+    } on TimeoutException {
+      // Firestore timed out (offline/slow) — go straight to main screen.
+      // MainShell will handle the phone gate itself.
+      return widget.nextScreen;
+    } catch (e) {
+      debugPrint('Error checking account completion on launch: $e');
+      return widget.nextScreen;
+    }
+  }
+
+  void _goNext() async {
     if (!mounted || _navigated) return;
     _navigated = true;
+    final target = await _resolveTargetScreen();
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            widget.nextScreen,
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
+      MaterialPageRoute(builder: (_) => target),
     );
   }
 

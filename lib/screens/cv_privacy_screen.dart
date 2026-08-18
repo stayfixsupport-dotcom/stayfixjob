@@ -70,28 +70,37 @@ class _CvPrivacyScreenState extends State<CvPrivacyScreen> {
   }
 
   Future<void> _selectPdf() async {
-    final typeGroup = XTypeGroup(label: 'PDF', extensions: const ['pdf']);
-    final xFile = await openFile(acceptedTypeGroups: [typeGroup]);
+    try {
+      const typeGroup = XTypeGroup(
+        label: 'PDF',
+        extensions: ['pdf'],
+        mimeTypes: ['application/pdf'],
+        uniformTypeIdentifiers: ['com.adobe.pdf'],
+      );
+      final xFile = await openFile(acceptedTypeGroups: [typeGroup]);
 
-    if (xFile == null) return;
+      if (xFile == null) return;
 
-    final size = await xFile.length();
+      final size = await xFile.length();
 
-    if (!xFile.name.toLowerCase().endsWith('.pdf')) {
-      _snack('Seuls les fichiers PDF sont acceptes.', isError: true);
-      return;
+      if (!xFile.name.toLowerCase().endsWith('.pdf')) {
+        _snack('Seuls les fichiers PDF sont acceptes.', isError: true);
+        return;
+      }
+
+      if (size > 2 * 1024 * 1024) {
+        _snack('Le fichier est trop volumineux (max 2 Mo).', isError: true);
+        return;
+      }
+
+      setState(() {
+        _selectedFile = xFile;
+        _selectedFileName = xFile.name;
+        _selectedFileSize = size;
+      });
+    } catch (e) {
+      _snack('Impossible d\'ouvrir le selecteur de fichiers: $e', isError: true);
     }
-
-    if (size > 2 * 1024 * 1024) {
-      _snack('Le fichier est trop volumineux (max 2 Mo).', isError: true);
-      return;
-    }
-
-    setState(() {
-      _selectedFile = xFile;
-      _selectedFileName = xFile.name;
-      _selectedFileSize = size;
-    });
   }
 
   void _onBack() {

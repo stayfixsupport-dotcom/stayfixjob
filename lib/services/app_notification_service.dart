@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,7 +8,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../firebase_options.dart';
 import '../screens/messages_screen.dart';
@@ -149,6 +153,14 @@ class AppNotificationService {
 
           for (final doc in snapshot.docs) {
             final data = doc.data();
+            final workerId = (data['workerId'] as String?)?.trim();
+            final managerId = (data['managerId'] as String?)?.trim();
+            if (workerId != null && workerId.isNotEmpty && workerId != uid) {
+              continue;
+            }
+            if ((workerId == null || workerId.isEmpty) && managerId == uid) {
+              continue;
+            }
             final unreadBy = (data['unreadBy'] as Map<String, dynamic>?) ?? {};
             final unreadCount = (unreadBy[uid] as num?)?.toInt() ?? 0;
             _lastUnreadCounts[doc.id] = unreadCount;
@@ -199,11 +211,56 @@ class AppNotificationService {
     await showIncomingMessageNotification(title: title, body: body);
   }
 
+  /// Cached path of the sound file once extracted to device storage.
+  static String? _cachedSoundPath;
+
+  /// Returns the path to coins_drop.mp3 on device, extracting from assets if needed.
+  /// This works reliably in both debug and release mode on Android.
+  static Future<String?> _getSoundFilePath() async {
+    if (_cachedSoundPath != null && File(_cachedSoundPath!).existsSync()) {
+      return _cachedSoundPath;
+    }
+    try {
+      final byteData = await rootBundle.load('assets/coins_drop.mp3');
+      final tempDir = await getTemporaryDirectory();
+      final file = File('${tempDir.path}/coins_drop.mp3');
+      await file.writeAsBytes(
+        byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
+        flush: true,
+      );
+      _cachedSoundPath = file.path;
+      return file.path;
+    } catch (e) {
+      debugPrint('Error extracting notification sound asset: $e');
+      return null;
+    }
+  }
+
+  static Future<void> playNotificationSound() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final soundEnabled = prefs.getBool('notification_sound_enabled') ?? true;
+      if (!soundEnabled) return;
+
+      final soundPath = await _getSoundFilePath();
+      final player = AudioPlayer();
+      if (soundPath != null) {
+        await player.play(DeviceFileSource(soundPath));
+      } else {
+        // Fallback: try AssetSource directly
+        await player.play(AssetSource('coins_drop.mp3'));
+      }
+    } catch (e) {
+      debugPrint('Error playing notification sound effect: $e');
+      unawaited(SystemSound.play(SystemSoundType.alert));
+    }
+  }
+
   static Future<void> showIncomingMessageNotification({
     required String title,
     required String body,
   }) async {
-    SystemSound.play(SystemSoundType.alert);
+    unawaited(playNotificationSound());
     final notificationId = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     const androidDetails = AndroidNotificationDetails(
       'messages_high_importance',

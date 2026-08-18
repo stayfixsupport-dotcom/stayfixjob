@@ -5,11 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/messages_repository.dart';
+import '../services/tab_navigation_service.dart';
 import '../widgets/unread_messages_nav_item.dart';
 import 'chat_detail_screen.dart';
-import 'home_screen.dart';
-import 'offers_screen.dart';
-import 'profile_screen.dart';
 
 const kMessagesBlue = Color(0xFF0F63FF);
 const kMessagesDeepBlue = Color(0xFF2563EB);
@@ -144,23 +142,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
     return parts.join('||');
   }
 
-  void _openHome() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-    );
-  }
+  void _openHome() => TabNavigationService.goToHome(context: context);
 
-  void _openOffers() {
-    Navigator.of(
-      context,
-    ).pushReplacement(MaterialPageRoute(builder: (_) => const OffersScreen()));
-  }
+  void _openOffers() => TabNavigationService.goToOffers(context: context);
 
-  void _openProfile() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
-  }
+  void _openProfile() => TabNavigationService.goToProfile(context: context);
 
   void _showSnack(String text) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -290,11 +276,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   title: 'Ouvrir la conversation',
                   onTap: () {
                     Navigator.pop(context);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            ChatDetailScreen(conversationId: conversation.id),
-                      ),
+                    ChatDetailScreen.open(
+                      context,
+                      conversationId: conversation.id,
+                      conversation: conversation,
                     );
                   },
                 ),
@@ -867,12 +852,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           child: _ConversationCard(
                             conversation: conversation,
                             onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => ChatDetailScreen(
-                                    conversationId: conversation.id,
-                                  ),
-                                ),
+                              ChatDetailScreen.open(
+                                context,
+                                conversationId: conversation.id,
+                                conversation: conversation,
                               );
                             },
                             onLongPress: () =>
@@ -1620,11 +1603,9 @@ class _NotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) =>
-                ChatDetailScreen(conversationId: entry.conversationId),
-          ),
+        ChatDetailScreen.open(
+          context,
+          conversationId: entry.conversationId,
         );
       },
       borderRadius: BorderRadius.circular(24),

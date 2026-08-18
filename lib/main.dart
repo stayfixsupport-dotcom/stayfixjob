@@ -8,9 +8,11 @@ import 'package:flutter/material.dart';
 import 'firebase_options.dart';
 import 'screens/app_launch_screen.dart';
 import 'screens/auth_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/main_shell.dart';
 import 'services/app_env.dart';
 import 'services/app_notification_service.dart';
+import 'services/location_tracking_service.dart';
+import 'services/push_notification_service.dart';
 import 'widgets/device_lock_gate.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -25,13 +27,14 @@ void main() async {
         options: DefaultFirebaseOptions.currentPlatform,
       );
     }
+    await PushNotificationService.initialize();
   } catch (error, stackTrace) {
     debugPrint('Firebase initialization failed: $error');
     debugPrintStack(stackTrace: stackTrace);
     rethrow;
   }
 
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  FirebaseMessaging.onBackgroundMessage(pushNotificationBackgroundHandler);
 
   runApp(const MyApp());
 }
@@ -59,8 +62,9 @@ class _MyAppState extends State<MyApp> {
   Future<void> _initializeNotifications() async {
     try {
       await AppNotificationService.initialize(navigatorKey: appNavigatorKey);
+      LocationTrackingService.instance.initialize();
     } catch (error, stackTrace) {
-      debugPrint('Notification initialization failed: $error');
+      debugPrint('Notification/Location initialization failed: $error');
       debugPrintStack(stackTrace: stackTrace);
     }
   }
@@ -69,7 +73,7 @@ class _MyAppState extends State<MyApp> {
   Widget build(BuildContext context) {
     final initialScreen = FirebaseAuth.instance.currentUser == null
         ? const AuthScreen()
-        : const DeviceLockGate(child: HomeScreen(requireAuth: false));
+        : const DeviceLockGate(child: MainShell());
 
     return MaterialApp(
       title: 'Stayfix Job',

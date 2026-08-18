@@ -5639,6 +5639,7 @@ class _ChatGroupInfoScreenState extends State<_ChatGroupInfoScreen> {
       'metadata': {'event': event},
     });
     await conversationRef.set({
+      'appOrigin': 'stayfix_job',
       'systemBannerText': text,
       'systemBannerAt': FieldValue.serverTimestamp(),
       'lastMessage': text,

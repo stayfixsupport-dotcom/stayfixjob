@@ -8,12 +8,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/manager_offer.dart';
 import '../services/offers_service.dart';
+import '../services/tab_navigation_service.dart';
 import '../widgets/unread_messages_nav_item.dart';
 import 'create_worker_offer_screen.dart';
-import 'home_screen.dart';
-import 'messages_screen.dart';
 import 'offer_detail_screen.dart';
-import 'profile_screen.dart';
 
 //   Color palette (identical to original — constants keep same names)
 const kOffersBlue = Color(0xFF0F63FF);
@@ -62,41 +60,44 @@ class _OffersScreenState extends State<OffersScreen> {
     super.initState();
     _loadAll();
     _loadMyOffers();
+    TabNavigationService.currentTab.addListener(_onShellTabChange);
   }
 
   @override
   void dispose() {
+    TabNavigationService.currentTab.removeListener(_onShellTabChange);
     _searchController.dispose();
     _carouselController.dispose();
     super.dispose();
   }
 
+  /// Reload offers when the user returns to the Offers tab.
+  void _onShellTabChange() {
+    if (TabNavigationService.currentTab.value == TabNavigationService.tabOffers) {
+      _loadAll(quiet: true);
+      _loadMyOffers(quiet: true);
+    }
+  }
+
   //   Data loading
 
-  Future<void> _loadAll() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loadAll({bool quiet = false}) async {
+    if (!quiet && _allOffers.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final profile = await _service.loadWorkerProfile();
-      if (profile == null) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage =
-                'Profil introuvable. Veuillez compléter votre profil.';
-          });
-        }
-        return;
-      }
+      final dept = profile?.department ?? '';
 
       final results = await Future.wait([
         _service.loadOffersForWorker(
-          profile.department,
+          dept,
           nearMeOnly: _nearMeOnly,
-          originLatitude: profile.addressLatitude,
-          originLongitude: profile.addressLongitude,
+          originLatitude: profile?.addressLatitude,
+          originLongitude: profile?.addressLongitude,
         ),
         _service.loadAppliedOfferIds(),
         _service.loadManagerCreatedOffersForStayfixJob(),
@@ -120,22 +121,27 @@ class _OffersScreenState extends State<OffersScreen> {
           _allOffers = allOffers;
           _appliedIds = appliedIds;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Erreur de chargement : $e';
+          if (_allOffers.isEmpty) {
+            _errorMessage = 'Erreur de chargement : $e';
+          }
         });
       }
     }
   }
 
-  Future<void> _loadMyOffers() async {
+  Future<void> _loadMyOffers({bool quiet = false}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
-    setState(() => _myOffersLoading = true);
+    if (!quiet && _myOffers.isEmpty && _myPublishedOffers.isEmpty) {
+      setState(() => _myOffersLoading = true);
+    }
     try {
       final results = await Future.wait([
         _service.loadMyAssignedOffers(uid),
@@ -155,23 +161,37 @@ class _OffersScreenState extends State<OffersScreen> {
 
   //   Derived lists                             ─
 
+  bool _isSpecialtyEquivalent(String s1, String s2) {
+    final a = s1.trim().toLowerCase();
+    final b = s2.trim().toLowerCase();
+    if (a == b) return true;
+    if ((a.contains('help') || a.contains('aide') || a.contains('bricolage')) &&
+        (b.contains('help') || b.contains('aide') || b.contains('bricolage'))) {
+      return true;
+    }
+    if ((a.contains('plumb') || a.contains('plomb')) &&
+        (b.contains('plumb') || b.contains('plomb'))) {
+      return true;
+    }
+    if ((a.contains('electr')) && (b.contains('electr'))) {
+      return true;
+    }
+    if ((a.contains('clean') || a.contains('nettoyage') || a.contains('menage')) &&
+        (b.contains('clean') || b.contains('nettoyage') || b.contains('menage'))) {
+      return true;
+    }
+    return false;
+  }
+
   List<ManagerOffer> get _filteredOffers {
     final query = _searchController.text.trim().toLowerCase();
-    final profile = _profile;
 
     return _allOffers.where((offer) {
       // Specialty chip filter
       final matchesChip =
           _activeChip == 'Toutes' ||
-          offer.specialty.toLowerCase() == _activeChip.toLowerCase();
-
-      // Client-side specialty filter — worker must hold this specialty
-      final matchesWorkerSpecialty =
-          profile == null ||
-          profile.specialties.isEmpty ||
-          profile.specialties.any(
-            (s) => s.toLowerCase() == offer.specialty.toLowerCase(),
-          );
+          offer.specialty.trim().toLowerCase() == _activeChip.trim().toLowerCase() ||
+          _isSpecialtyEquivalent(offer.specialty, _activeChip);
 
       // Text search
       final matchesSearch =
@@ -180,9 +200,10 @@ class _OffersScreenState extends State<OffersScreen> {
           offer.condoName.toLowerCase().contains(query) ||
           (offer.condoAddress?.toLowerCase().contains(query) ?? false) ||
           offer.description.toLowerCase().contains(query) ||
-          offer.specialty.toLowerCase().contains(query);
+          offer.specialty.toLowerCase().contains(query) ||
+          offer.department.toLowerCase().contains(query);
 
-      return matchesChip && matchesWorkerSpecialty && matchesSearch;
+      return matchesChip && matchesSearch;
     }).toList();
   }
 
@@ -236,17 +257,11 @@ class _OffersScreenState extends State<OffersScreen> {
 
   //   Navigation
 
-  void _openHome() => Navigator.of(context).pushReplacement(
-    MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
-  );
+  void _openHome() => TabNavigationService.goToHome(context: context);
 
-  void _openMessages() => Navigator.of(
-    context,
-  ).pushReplacement(MaterialPageRoute(builder: (_) => const MessagesScreen()));
+  void _openMessages() => TabNavigationService.goToMessages(context: context);
 
-  void _openProfile() => Navigator.of(
-    context,
-  ).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
+  void _openProfile() => TabNavigationService.goToProfile(context: context);
 
   Future<void> _openCreateOffer() async {
     final profile = _profile;
@@ -324,7 +339,7 @@ class _OffersScreenState extends State<OffersScreen> {
           ),
         ),
       )
-      .then((_) => _loadAll()); // Refresh applied state on return
+      .then((_) => _loadAll(quiet: true)); // Refresh applied state on return
 
   //   Build    ─
 
@@ -672,13 +687,23 @@ class _OffersScreenState extends State<OffersScreen> {
         GestureDetector(
           onTap: () {
             final profile = _profile;
-            if (profile == null ||
-                profile.addressLatitude == null ||
-                profile.addressLongitude == null) {
+            if (profile == null || profile.address.trim().isEmpty) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text(
                     'Ajoutez votre adresse dans votre profil pour utiliser ce filtre.',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              return;
+            }
+            if (profile.addressLatitude == null ||
+                profile.addressLongitude == null) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Position non geolocalisee. Veuillez re-selectionner votre adresse sur la carte dans votre profil.',
                   ),
                   behavior: SnackBarBehavior.floating,
                 ),
@@ -838,18 +863,41 @@ class _OffersScreenState extends State<OffersScreen> {
 
   //   Urgent carousel                            ─
 
+  IconData _getCategoryIcon(String specialty) {
+    final lower = specialty.toLowerCase();
+    if (lower.contains('bricolage') || lower.contains('handy')) {
+      return LucideIcons.hammer;
+    }
+    if (lower.contains('plomb') || lower.contains('plumb')) {
+      return LucideIcons.droplets;
+    }
+    if (lower.contains('electr')) {
+      return LucideIcons.zap;
+    }
+    if (lower.contains('menage') || lower.contains('clean') || lower.contains('nettoyage')) {
+      return LucideIcons.sparkles;
+    }
+    if (lower.contains('jardin') || lower.contains('garden')) {
+      return LucideIcons.flower2;
+    }
+    if (lower.contains('peint') || lower.contains('paint')) {
+      return LucideIcons.paintBucket;
+    }
+    return LucideIcons.wrench;
+  }
+
   Widget _buildUrgentCarousel(List<ManagerOffer> urgentOffers) {
     return Column(
       children: [
         SizedBox(
-          height: 200,
+          height: 280,
           child: PageView.builder(
             controller: _carouselController,
             itemCount: urgentOffers.length,
             onPageChanged: (page) => setState(() => _carouselPage = page),
             itemBuilder: (context, index) {
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: _buildCarouselCard(urgentOffers[index]),
               );
             },
@@ -884,123 +932,250 @@ class _OffersScreenState extends State<OffersScreen> {
       'fr_FR',
     ).format(offer.budgetAmount.toInt());
 
+    final categoryIcon = _getCategoryIcon(offer.specialty);
+    final initialLetter = offer.title.trim().isNotEmpty
+        ? offer.title.trim()[0].toUpperCase()
+        : 'S';
+
+    final urgencyLabel = offer.urgency == OfferUrgency.veryUrgent
+        ? 'Très urgent'
+        : 'Urgent';
+
     return GestureDetector(
       onTap: () => _openDetail(offer),
       child: Container(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFF3B30), Color(0xFFCC1A12)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: kOffersBlue.withValues(alpha: 0.25),
+            width: 1.2,
           ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-              color: Color(0x28FF3B30),
+              color: kOffersBlue.withValues(alpha: 0.12),
               blurRadius: 20,
-              offset: Offset(0, 10),
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: Row(
+        child: Column(
           children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(24),
-                bottomLeft: Radius.circular(24),
-              ),
-              child: SizedBox(
-                width: 120,
-                height: double.infinity,
-                child: _carouselImage(offer),
-              ),
-            ),
+            // Upper photo / media area
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
+              flex: 54,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(21),
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: double.infinity,
+                      child: _carouselImage(offer, fallbackLetter: initialLetter),
+                    ),
+                  ),
+                  // Dark bottom gradient overlay
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: 44,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.50),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Category tag top-left
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 4,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(999),
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            LucideIcons.flame,
+                            LucideIcons.tag,
                             color: Colors.white,
-                            size: 12,
+                            size: 11,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            offer.urgency == OfferUrgency.veryUrgent
-                                ? 'Très urgent'
+                            offer.specialty.isNotEmpty
+                                ? offer.specialty
                                 : 'Urgent',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      offer.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      offer.condoName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '$budgetFormatted ${offer.budgetCurrency}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
+                  ),
+                  // Urgency badge top-right
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
+                        horizontal: 10,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: const Color(0xFFEF4444),
                         borderRadius: BorderRadius.circular(12),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x40EF4444),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
                       ),
-                      child: const Text(
-                        'Voir les détails',
-                        style: TextStyle(
-                          color: Color(0xFFCC1A12),
-                          fontSize: 12,
+                      child: Text(
+                        urgencyLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                    ),
+                  ),
+                  // Floating Category Icon overlapping bottom edge
+                  Positioned(
+                    bottom: -22,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: kOffersBlue, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: kOffersBlue.withValues(alpha: 0.22),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          categoryIcon,
+                          color: kOffersBlue,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Lower info section
+            Expanded(
+              flex: 46,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 26, 14, 10),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        Text(
+                          offer.title.isNotEmpty ? offer.title : 'Offre sans titre',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kOffersText,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          offer.condoName.isNotEmpty
+                              ? offer.condoName
+                              : (offer.department.isNotEmpty
+                                  ? offer.department
+                                  : 'Condo non renseigné'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kOffersBlue,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '$budgetFormatted ${offer.budgetCurrency}',
+                          style: const TextStyle(
+                            color: kOffersBlue,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: kOffersSuccess,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            offer.condoAddress?.isNotEmpty == true
+                                ? offer.condoAddress!.split(',').first
+                                : 'Disponible',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kOffersSuccess,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1012,12 +1187,28 @@ class _OffersScreenState extends State<OffersScreen> {
     );
   }
 
-  Widget _carouselImage(ManagerOffer offer) {
+  Widget _carouselImage(ManagerOffer offer, {String fallbackLetter = 'S'}) {
+    final url = offer.condoImageUrl?.isNotEmpty == true
+        ? offer.condoImageUrl
+        : (offer.managerPhotoUrl?.isNotEmpty == true
+            ? offer.managerPhotoUrl
+            : null);
+
+    if (url != null) {
+      return Image.network(
+        url,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (ctx, err, stack) => _carouselImageFallback(offer, fallbackLetter),
+      );
+    }
+
     final base64 = offer.condoImageBase64?.isNotEmpty == true
         ? offer.condoImageBase64
         : (offer.managerPhotoBase64?.isNotEmpty == true
-              ? offer.managerPhotoBase64
-              : null);
+            ? offer.managerPhotoBase64
+            : null);
 
     if (base64 != null) {
       try {
@@ -1026,14 +1217,37 @@ class _OffersScreenState extends State<OffersScreen> {
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
+          errorBuilder: (ctx, err, stack) => _carouselImageFallback(offer, fallbackLetter),
         );
       } catch (_) {}
     }
 
+    return _carouselImageFallback(offer, fallbackLetter);
+  }
+
+  Widget _carouselImageFallback(ManagerOffer offer, String fallbackLetter) {
     return Container(
-      color: Colors.white.withValues(alpha: 0.15),
-      child: const Center(
-        child: Icon(LucideIcons.building2, color: Colors.white, size: 36),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Color(0xFF0F172A),
+            Color(0xFF1E293B),
+            kOffersDarkBlue,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Text(
+          fallbackLetter,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.88),
+            fontSize: 46,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
+          ),
+        ),
       ),
     );
   }
@@ -1170,7 +1384,26 @@ class _OffersScreenState extends State<OffersScreen> {
 
   Widget _offerCardAvatar(ManagerOffer offer) {
     const size = 52.0;
-    // Priority: managerPhotoBase64 → condoImageBase64 → initials → building icon
+    final imageUrl = offer.condoImageUrl?.isNotEmpty == true
+        ? offer.condoImageUrl
+        : (offer.managerPhotoUrl?.isNotEmpty == true
+            ? offer.managerPhotoUrl
+            : null);
+
+    if (imageUrl != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Image.network(
+          imageUrl,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) =>
+              _offerCardAvatarFallback(offer, size),
+        ),
+      );
+    }
+
     final base64 = offer.managerPhotoBase64?.isNotEmpty == true
         ? offer.managerPhotoBase64
         : (offer.condoImageBase64?.isNotEmpty == true
@@ -1192,6 +1425,10 @@ class _OffersScreenState extends State<OffersScreen> {
       } catch (_) {}
     }
 
+    return _offerCardAvatarFallback(offer, size);
+  }
+
+  Widget _offerCardAvatarFallback(ManagerOffer offer, double size) {
     final initial = offer.condoName.isNotEmpty
         ? offer.condoName[0].toUpperCase()
         : null;

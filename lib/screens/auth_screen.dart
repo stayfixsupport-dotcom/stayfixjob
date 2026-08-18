@@ -14,7 +14,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/vps_media_service.dart';
-import 'home_screen.dart';
+import 'main_shell.dart';
 import 'role_selection_screen.dart';
 import 'terms_screen.dart';
 
@@ -221,10 +221,12 @@ class _AuthScreenState extends State<AuthScreen> {
     final termsAccepted = _shouldTreatTermsAsAccepted(profileData);
 
     if (!mounted) return;
+    // Existing account: always go to MainShell.
+    // The MainShell phone gate will prompt for phone if still missing.
     if (isExistingAccount) {
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
+        MaterialPageRoute(builder: (_) => const MainShell()),
       );
       return;
     }
@@ -234,12 +236,13 @@ class _AuthScreenState extends State<AuthScreen> {
         MaterialPageRoute(
           builder: (_) => TermsScreen(
             nextScreen: isStayFixConcierge
-                ? const HomeScreen(requireAuth: false)
+                ? const MainShell()
                 : null,
           ),
         ),
       );
     } else if (!isStayFixConcierge && dept.isEmpty) {
+      // Only send new users to setup if department is missing.
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
@@ -247,7 +250,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } else {
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const HomeScreen(requireAuth: false)),
+        MaterialPageRoute(builder: (_) => const MainShell()),
       );
     }
   }
@@ -307,14 +310,14 @@ class _AuthScreenState extends State<AuthScreen> {
           context,
           MaterialPageRoute(
             builder: (_) =>
-                const TermsScreen(nextScreen: HomeScreen(requireAuth: false)),
+                const TermsScreen(nextScreen: MainShell()),
           ),
         );
       } else {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (_) => const HomeScreen(requireAuth: false),
+            builder: (_) => const MainShell(),
           ),
         );
       }
@@ -353,6 +356,16 @@ class _AuthScreenState extends State<AuthScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Email et Mot de passe requis'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    if (_isRegisterMode && _phoneController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Numéro de téléphone requis pour créer un compte'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -491,7 +504,7 @@ class _AuthScreenState extends State<AuthScreen> {
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
-                builder: (_) => const HomeScreen(requireAuth: false),
+                builder: (_) => const MainShell(),
               ),
             );
           }
@@ -597,7 +610,7 @@ class _AuthScreenState extends State<AuthScreen> {
               Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const HomeScreen(requireAuth: false),
+                  builder: (_) => const MainShell(),
                 ),
               );
             }
@@ -1465,7 +1478,24 @@ class _AuthScreenState extends State<AuthScreen> {
                               compact: ultraCompact,
                             ),
                             SizedBox(height: ultraCompact ? 6 : 10),
-                            _buildPhoneField(compact: ultraCompact),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildPhoneField(compact: ultraCompact),
+                                const SizedBox(height: 4),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Text(
+                                    '* Requis pour compléter votre compte',
+                                    style: TextStyle(
+                                      color: const Color(0xFFE53935),
+                                      fontSize: ultraCompact ? 11 : 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                             SizedBox(height: ultraCompact ? 6 : 10),
                             _buildRegisterField(
                               label: 'Adresse E-mail',
@@ -1965,7 +1995,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
           decoration: InputDecoration(
-            hintText: 'Numéro de téléphone',
+            hintText: 'Numéro de téléphone *',
             hintStyle: TextStyle(
               color: const Color(0xFF8B98B3),
               fontSize: compact ? 14 : 15,

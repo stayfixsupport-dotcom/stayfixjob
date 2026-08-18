@@ -17,15 +17,15 @@ import 'auth_screen.dart';
 import 'availability_screen.dart';
 import 'calendar_screen.dart';
 import 'clock_screen.dart';
-import 'messages_screen.dart';
-import 'offers_screen.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import '../models/manager_offer.dart';
 import '../services/offers_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/story_service.dart';
 import '../services/vps_media_service.dart';
 import '../widgets/unread_messages_nav_item.dart';
+import '../services/tab_navigation_service.dart';
 import 'add_worker_story_screen.dart';
 
 const kHomeBlue = Color(0xFF0F63FF);
@@ -37,7 +37,7 @@ const kHomeMuted = Color(0xFF64748B);
 const kHomeBorder = Color(0xFFE6EEFF);
 const kHomeLightBlue = Color(0xFFEFF6FF);
 const kHomeSuccess = Color(0xFF22C55E);
-const kHomeUndefinedValue = 'Non défini';
+const kHomeUndefinedValue = 'Non dÃ©fini';
 
 class HomeScreen extends StatefulWidget {
   final bool requireAuth;
@@ -60,7 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _userPhotoUrl;
   bool _isAvailable = false;
   bool _isConcierge = false;
-  //   Offers carousel                            ─
+  //   Offers carousel                            â”€
   final OffersService _offersService = OffersService();
   List<ManagerOffer> _homeOffers = [];
   int _homeOfferPage = 0;
@@ -68,25 +68,40 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final _storyService = StoryService();
 
+  // Tracks whether we are currently on the Home tab so we know when user
+  // returns from another tab (e.g. after editing profile).
+  bool _isOnHomeTab = true;
+
   @override
   void initState() {
     super.initState();
     _loadUserDataFromFirebase();
     _storyService.cleanupExpiredStories();
     _isAuthenticated = true;
+    TabNavigationService.currentTab.addListener(_onShellTabChange);
   }
 
   @override
   void dispose() {
+    TabNavigationService.currentTab.removeListener(_onShellTabChange);
     _homeOffersController.dispose();
     super.dispose();
+  }
+
+  /// Refresh home data when the user returns to the Home tab from another tab.
+  void _onShellTabChange() {
+    final nowHome = TabNavigationService.currentTab.value == TabNavigationService.tabHome;
+    if (nowHome && !_isOnHomeTab) {
+      _loadUserDataFromFirebase();
+    }
+    _isOnHomeTab = nowHome;
   }
 
   String _displayDepartment() {
     if (_isConcierge) {
       return 'Concierge';
     }
-    if (_department.trim().isEmpty || _department == 'Non dÃ©fini') {
+    if (_department.trim().isEmpty || _department == 'Non dÃƒÂ©fini') {
       return _undefinedDisplay;
     }
     return _normalizeLegacyFrenchText(_department);
@@ -95,60 +110,60 @@ class _HomeScreenState extends State<HomeScreen> {
   // ignore: unused_element
   String _displayPrimarySpecialty() {
     if (_specialties.isNotEmpty) return _specialties.first;
-    return 'Aucune compÃ©tence sÃ©lectionnÃ©e';
+    return 'Aucune compÃƒÂ©tence sÃƒÂ©lectionnÃƒÂ©e';
   }
 
   String _normalizeLegacyFrenchText(String value) {
     return value
-        .replaceAll('Non dÃƒÆ’Ã‚Â©fini', 'Non défini')
-        .replaceAll('Non dÃƒÂ©fini', 'Non défini')
-        .replaceAll('Non dÃ©fini', 'Non défini')
-        .replaceAll('Non dÂ©fini', 'Non défini')
-        .replaceAll('MÃƒÆ’Ã‚Â©nage', 'Ménage')
-        .replaceAll('MÃƒÂ©nage', 'Ménage')
-        .replaceAll('MÃ©nage', 'Ménage')
-        .replaceAll(
-          'Aucune compÃƒÆ’Ã‚Â©tence sÃƒÆ’Ã‚Â©lectionnÃƒÆ’Ã‚Â©e',
-          'Aucune compétence sélectionnée',
-        )
+        .replaceAll('Non dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©fini', 'Non dÃ©fini')
+        .replaceAll('Non dÃƒÆ’Ã‚Â©fini', 'Non dÃ©fini')
+        .replaceAll('Non dÃƒÂ©fini', 'Non dÃ©fini')
+        .replaceAll('Non dÃ‚Â©fini', 'Non dÃ©fini')
+        .replaceAll('MÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©nage', 'MÃ©nage')
+        .replaceAll('MÃƒÆ’Ã‚Â©nage', 'MÃ©nage')
+        .replaceAll('MÃƒÂ©nage', 'MÃ©nage')
         .replaceAll(
           'Aucune compÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tence sÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©lectionnÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©e',
-          'Aucune compétence sélectionnée',
+          'Aucune compÃ©tence sÃ©lectionnÃ©e',
         )
         .replaceAll(
+          'Aucune compÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©tence sÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©lectionnÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©e',
           'Aucune compÃ©tence sÃ©lectionnÃ©e',
-          'Aucune compétence sélectionnée',
         )
-        .replaceAll('ComplÃƒÆ’Ã‚Â©tez', 'Complétez')
-        .replaceAll('ComplÃƒÂ©tez', 'Complétez')
-        .replaceAll('ComplÃ©tez', 'Complétez')
-        .replaceAll('ComplÃƒÆ’Ã‚Â©ter', 'Compléter')
-        .replaceAll('ComplÃ©ter', 'Compléter')
-        .replaceAll('dÃƒÆ’Ã‚Â©tails', 'détails')
-        .replaceAll('dÃƒÂ©tails', 'détails')
-        .replaceAll('dÃ©tails', 'détails')
-        .replaceAll('dÃƒÆ’Ã‚Â©partement', 'département')
-        .replaceAll('dÃƒÂ©partement', 'département')
-        .replaceAll('dÃ©partement', 'département')
-        .replaceAll('disponibilitÃƒÆ’Ã‚Â©', 'disponibilité')
-        .replaceAll('disponibilitÃƒÂ©', 'disponibilité')
-        .replaceAll('disponibilitÃ©', 'disponibilité')
-        .replaceAll('rÃƒÆ’Ã‚Â´le', 'rôle')
-        .replaceAll('rÃƒÂ´le', 'rôle')
-        .replaceAll('rÃ´le', 'rôle')
-        .replaceAll('ParamÃ¨tres', 'Paramètres')
-        .replaceAll('DisponibilitÃ©', 'Disponibilité')
-        .replaceAll('DisponibilitÃƒÂ©', 'Disponibilité')
-        .replaceAll('SYSTÃˆME', 'SYSTÈME')
-        .replaceAll('Date de dÃ©but', 'Date de début')
-        .replaceAll('â€™', "'")
-        .replaceAll('ðŸ‘‹', '')
-        .replaceAll('Ã©', 'é')
-        .replaceAll('Ã¨', 'è')
-        .replaceAll('Ãª', 'ê')
-        .replaceAll('Ã ', 'à')
-        .replaceAll('Ã§', 'ç')
-        .replaceAll('Â©', 'é');
+        .replaceAll(
+          'Aucune compÃƒÂ©tence sÃƒÂ©lectionnÃƒÂ©e',
+          'Aucune compÃ©tence sÃ©lectionnÃ©e',
+        )
+        .replaceAll('ComplÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tez', 'ComplÃ©tez')
+        .replaceAll('ComplÃƒÆ’Ã‚Â©tez', 'ComplÃ©tez')
+        .replaceAll('ComplÃƒÂ©tez', 'ComplÃ©tez')
+        .replaceAll('ComplÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©ter', 'ComplÃ©ter')
+        .replaceAll('ComplÃƒÂ©ter', 'ComplÃ©ter')
+        .replaceAll('dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tails', 'dÃ©tails')
+        .replaceAll('dÃƒÆ’Ã‚Â©tails', 'dÃ©tails')
+        .replaceAll('dÃƒÂ©tails', 'dÃ©tails')
+        .replaceAll('dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©partement', 'dÃ©partement')
+        .replaceAll('dÃƒÆ’Ã‚Â©partement', 'dÃ©partement')
+        .replaceAll('dÃƒÂ©partement', 'dÃ©partement')
+        .replaceAll('disponibilitÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©', 'disponibilitÃ©')
+        .replaceAll('disponibilitÃƒÆ’Ã‚Â©', 'disponibilitÃ©')
+        .replaceAll('disponibilitÃƒÂ©', 'disponibilitÃ©')
+        .replaceAll('rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´le', 'rÃ´le')
+        .replaceAll('rÃƒÆ’Ã‚Â´le', 'rÃ´le')
+        .replaceAll('rÃƒÂ´le', 'rÃ´le')
+        .replaceAll('ParamÃƒÂ¨tres', 'ParamÃ¨tres')
+        .replaceAll('DisponibilitÃƒÂ©', 'DisponibilitÃ©')
+        .replaceAll('DisponibilitÃƒÆ’Ã‚Â©', 'DisponibilitÃ©')
+        .replaceAll('SYSTÃƒË†ME', 'SYSTÃˆME')
+        .replaceAll('Date de dÃƒÂ©but', 'Date de dÃ©but')
+        .replaceAll('Ã¢â‚¬â„¢', "'")
+        .replaceAll('Ã°Å¸â€˜â€¹', '')
+        .replaceAll('ÃƒÂ©', 'Ã©')
+        .replaceAll('ÃƒÂ¨', 'Ã¨')
+        .replaceAll('ÃƒÂª', 'Ãª')
+        .replaceAll('Ãƒ ', 'Ã ')
+        .replaceAll('ÃƒÂ§', 'Ã§')
+        .replaceAll('Ã‚Â©', 'Ã©');
   }
 
   String _resolvedDepartmentLabel() {
@@ -179,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (resolvedDepartment.isEmpty) return primarySpecialty;
     if (primarySpecialty.isEmpty) return resolvedDepartment;
-    return '$resolvedDepartment · $primarySpecialty';
+    return '$resolvedDepartment Â· $primarySpecialty';
   }
 
   List<String> _uniqueSpecialties(Iterable<dynamic> values) {
@@ -199,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .map(_normalizeLegacyFrenchText)
         .where((specialty) => specialty.trim().isNotEmpty)
         .toList();
-    if (specialties.isEmpty) return ['Aucune compétence sélectionnée'];
+    if (specialties.isEmpty) return ['Aucune compÃ©tence sÃ©lectionnÃ©e'];
     return specialties;
   }
 
@@ -215,14 +230,17 @@ class _HomeScreenState extends State<HomeScreen> {
           final data = docSnapshot.data()!;
           final profileName = (data['username'] as String?)?.trim() ?? '';
           final authName = user.displayName?.trim() ?? '';
+          // Raw department from Firestore (may be empty or null)
+          final rawDept = (data['department'] as String?)?.trim() ?? '';
           if (mounted) {
             setState(() {
               _username = profileName.isNotEmpty
                   ? profileName
                   : (authName.isNotEmpty ? authName : 'Utilisateur');
-              _department = _normalizeLegacyFrenchText(
-                data['department'] ?? _undefinedDisplay,
-              );
+              // Store the normalized department, or empty string when unset
+              _department = rawDept.isNotEmpty
+                  ? _normalizeLegacyFrenchText(rawDept)
+                  : '';
               _specialties = _uniqueSpecialties(
                 data['specialties'] ?? [],
               ).map(_normalizeLegacyFrenchText).toList();
@@ -257,8 +275,10 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         }
       }
-      // Load carousel offers once department is known (or for concierge)
-      if (_isConcierge || _department.isNotEmpty) _loadHomeOffers();
+      // Load carousel offers once department is known (or for concierge).
+      // Pass empty string when department is not set so that loadOffersForWorker
+      // shows ALL open offers instead of filtering by a placeholder value.
+      _loadHomeOffers();
     } catch (e) {
       debugPrint('Erreur chargement Home: $e');
     }
@@ -277,13 +297,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openProfile() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ProfileScreen()),
-    ).then((_) => _loadUserDataFromFirebase());
-  }
+  /// Switch to the Profile tab (non-completion mode).
+  void _openProfile() => TabNavigationService.goToProfile(context: context);
 
+  /// Push completion-mode ProfileScreen within the Home tab's own Navigator.
+  /// Returns to home and refreshes data when popped.
   void _openCompletionProfile() {
     Navigator.push(
       context,
@@ -293,19 +311,17 @@ class _HomeScreenState extends State<HomeScreen> {
     ).then((_) => _loadUserDataFromFirebase());
   }
 
-  void _openOffers() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const OffersScreen()),
-    );
+  /// Returns true if the profile is sufficiently complete to hide the banner.
+  /// Concierge accounts are always treated as complete.
+  bool _isProfileComplete() {
+    if (_isConcierge) return true;
+    final dept = _department.trim();
+    return dept.isNotEmpty && dept != _undefinedDisplay;
   }
 
-  void _openMessages() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const MessagesScreen()),
-    );
-  }
+  void _openOffers() => TabNavigationService.goToOffers(context: context);
+
+  void _openMessages() => TabNavigationService.goToMessages(context: context);
 
   ImageProvider? _buildAvatarImage() {
     if (_userPhotoUrl?.isNotEmpty == true) {
@@ -363,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //   Offers carousel                            ─
+  //   Offers carousel                            â”€
 
   Widget _buildOffersCarousel() {
     if (_homeOffers.isEmpty) {
@@ -413,7 +429,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 14),
             const Text(
-              "Plus votre compte est ancien, plus vos chances d'être contacté augmentent.",
+              "Plus votre compte est ancien, plus vos chances d'Ãªtre contactÃ© augmentent.",
               style: TextStyle(
                 color: Color(0xFF13203F),
                 fontSize: 14,
@@ -430,12 +446,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildSuggestionChip(
                       LucideIcons.star,
-                      'Complétez votre profil à 100%',
+                      'ComplÃ©tez votre profil Ã  100%',
                     ),
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
                       LucideIcons.clock3,
-                      'Mettez à jour vos disponibilités',
+                      'Mettez Ã  jour vos disponibilitÃ©s',
                     ),
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
@@ -450,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
                       LucideIcons.briefcase,
-                      'Renseignez votre expérience',
+                      'Renseignez votre expÃ©rience',
                     ),
                   ],
                 ),
@@ -480,10 +496,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  IconData _getCategoryIcon(String specialty) {
+    final lower = specialty.toLowerCase();
+    if (lower.contains('bricolage') || lower.contains('handy')) {
+      return LucideIcons.hammer;
+    }
+    if (lower.contains('plomb') || lower.contains('plumb')) {
+      return LucideIcons.droplets;
+    }
+    if (lower.contains('electr')) {
+      return LucideIcons.zap;
+    }
+    if (lower.contains('menage') || lower.contains('clean') || lower.contains('nettoyage')) {
+      return LucideIcons.sparkles;
+    }
+    if (lower.contains('jardin') || lower.contains('garden')) {
+      return LucideIcons.flower2;
+    }
+    if (lower.contains('peint') || lower.contains('paint')) {
+      return LucideIcons.paintBucket;
+    }
+    return LucideIcons.wrench;
+  }
+
   Widget _buildHomeOfferCard(ManagerOffer offer) {
-    final hasImage = offer.condoImageBase64?.isNotEmpty == true;
     ImageProvider? bgImage;
-    if (hasImage) {
+    if (offer.condoImageUrl?.isNotEmpty == true) {
+      bgImage = NetworkImage(offer.condoImageUrl!);
+    } else if (offer.condoImageBase64?.isNotEmpty == true) {
       try {
         bgImage = MemoryImage(base64Decode(offer.condoImageBase64!));
       } catch (_) {}
@@ -496,123 +536,269 @@ class _HomeScreenState extends State<HomeScreen> {
       OfferUrgency.normal => null,
     };
 
+    final categoryIcon = _getCategoryIcon(offer.specialty);
+    final initialLetter = offer.title.trim().isNotEmpty
+        ? offer.title.trim()[0].toUpperCase()
+        : 'S';
+
     return GestureDetector(
       onTap: _openOffers,
       child: Container(
         decoration: BoxDecoration(
+          color: Colors.white,
           borderRadius: BorderRadius.circular(22),
-          boxShadow: const [
+          border: Border.all(
+            color: kHomeBlue.withValues(alpha: 0.25),
+            width: 1.2,
+          ),
+          boxShadow: [
             BoxShadow(
-              color: Color(0x280B2A66),
+              color: kHomeBlue.withValues(alpha: 0.12),
               blurRadius: 20,
-              offset: Offset(0, 10),
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Background image or gradient
-              if (bgImage != null)
-                Image(image: bgImage, fit: BoxFit.cover)
-              else
-                Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [kHomeBlue, kHomeDeepBlue, kHomeDarkBlue],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+        child: Column(
+          children: [
+            // Upper photo / graphic area
+            Expanded(
+              flex: 54,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(21),
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: double.infinity,
+                      child: bgImage != null
+                          ? Image(image: bgImage, fit: BoxFit.cover)
+                          : Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF0F172A),
+                                    Color(0xFF1E293B),
+                                    kHomeDarkBlue,
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  initialLetter,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.88),
+                                    fontSize: 46,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -1,
+                                  ),
+                                ),
+                              ),
+                            ),
                     ),
                   ),
-                ),
-              // Gradient overlay
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00000000), Color(0xCC000000)],
-                    stops: [0.35, 1.0],
+                  // Dark bottom gradient overlay
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: 44,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.50),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              // Content
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Urgency badge top-right
-                    if (urgencyLabel != null)
-                      Align(
-                        alignment: Alignment.topRight,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                  // Promotion / Category Tag top left
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            LucideIcons.tag,
+                            color: Colors.white,
+                            size: 11,
                           ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            urgencyLabel,
+                          const SizedBox(width: 4),
+                          Text(
+                            offer.specialty.isNotEmpty
+                                ? offer.specialty
+                                : 'Offre',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Urgency badge top right
+                  if (urgencyLabel != null)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x40EF4444),
+                              blurRadius: 8,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          urgencyLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                    const Spacer(),
-                    // Title
-                    Text(
-                      offer.title.isNotEmpty ? offer.title : 'Offre sans titre',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                    ),
+                  // Floating Category Icon overlapping bottom edge
+                  Positioned(
+                    bottom: -22,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: kHomeBlue, width: 2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: kHomeBlue.withValues(alpha: 0.22),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          categoryIcon,
+                          color: kHomeBlue,
+                          size: 20,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    // Condo name
-                    Text(
-                      offer.condoName.isNotEmpty
-                          ? offer.condoName
-                          : 'Condo non renseigné',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // Meta row
-                    Row(
+                  ),
+                ],
+              ),
+            ),
+            // Lower Info section
+            Expanded(
+              flex: 46,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 26, 14, 10),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
                       children: [
-                        if (offer.condoAddress?.isNotEmpty == true)
-                          _offerChip(
-                            LucideIcons.mapPin,
-                            offer.condoAddress!.split(',').first,
+                        Text(
+                          offer.title.isNotEmpty ? offer.title : 'Offre sans titre',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kHomeText,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
                           ),
-                        if (offer.condoAddress?.isNotEmpty == true)
-                          const SizedBox(width: 6),
-                        _offerChip(LucideIcons.wrench, offer.specialty),
-                        const Spacer(),
-                        // Price
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          offer.condoName.isNotEmpty
+                              ? offer.condoName
+                              : (offer.department.isNotEmpty
+                                  ? offer.department
+                                  : 'Condo non renseigné'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kHomeBlue,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                         Text(
                           '${offer.budgetAmount.toStringAsFixed(0)} ${offer.budgetCurrency}',
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: kHomeBlue,
                             fontSize: 15,
                             fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: kHomeSuccess,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            offer.condoAddress?.isNotEmpty == true
+                                ? offer.condoAddress!.split(',').first
+                                : 'Disponible',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kHomeSuccess,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
@@ -620,36 +806,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _offerChip(IconData icon, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white, size: 11),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -675,14 +834,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //   Story entry                              ─
+  //   Story entry                              â”€
 
   void _openStoryEditor() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || _specialties.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Complétez votre profil avant de publier une story.'),
+          content: Text('ComplÃ©tez votre profil avant de publier une story.'),
         ),
       );
       return;
@@ -741,7 +900,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //   Hero header                              ─
+  //   Hero header                              â”€
 
   Widget _buildHeroHeader() {
     return SizedBox(
@@ -987,7 +1146,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildSpecialtyCard() {
     final sectionTitle = _isConcierge
         ? 'VOTRE ROLE STAYFIX'
-        : 'VOTRE SPÉCIALITÉ';
+        : 'VOTRE SPÃ‰CIALITÃ‰';
     return _GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1170,7 +1329,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Complétez votre profil',
+                  'ComplÃ©tez votre profil',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -1179,7 +1338,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  "Ajoutez plus de dÃ©tails pour augmenter vos chances d'obtenir des offres.",
+                  "Ajoutez plus de dÃƒÂ©tails pour augmenter vos chances d'obtenir des offres.",
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1207,7 +1366,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Compléter',
+                  'ComplÃ©ter',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                 ),
                 SizedBox(width: 6),
@@ -1259,7 +1418,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Complétez votre profil',
+                  'ComplÃ©tez votre profil',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -1268,7 +1427,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Modifiez votre département, votre rôle et votre disponibilité à tout moment.',
+                  'Modifiez votre dÃ©partement, votre rÃ´le et votre disponibilitÃ© Ã  tout moment.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1296,7 +1455,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Compléter',
+                  'ComplÃ©ter',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                 ),
                 SizedBox(width: 6),
@@ -1390,11 +1549,13 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 170, 20, 10),
               child: Column(
                 children: [
-                  _buildCompleteProfileBanner()
-                      .animate()
-                      .fadeIn(duration: 280.ms)
-                      .slideY(begin: 0.04, duration: 280.ms),
-                  const SizedBox(height: 10),
+                  if (!_isProfileComplete()) ...[  
+                    _buildCompleteProfileBanner()
+                        .animate()
+                        .fadeIn(duration: 280.ms)
+                        .slideY(begin: 0.04, duration: 280.ms),
+                    const SizedBox(height: 10),
+                  ],
                   Expanded(
                     child: _buildOffersCarousel()
                         .animate()
@@ -1597,7 +1758,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           _modernDrawerItem(
                             icon: LucideIcons.calendarCheck,
-                            title: 'Disponibilité',
+                            title: 'DisponibilitÃ©',
                             delay: 230,
                             onTap: () {
                               Navigator.pop(context);
@@ -1616,7 +1777,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Padding(
                       padding: const EdgeInsets.only(left: 12, bottom: 8),
                       child: Text(
-                        'SYSTÈME',
+                        'SYSTÃˆME',
                         style: TextStyle(
                           color: Colors.blueGrey.shade400,
                           fontSize: 11,
@@ -1627,7 +1788,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     _modernDrawerItem(
                       icon: LucideIcons.settings,
-                      title: 'Paramètres',
+                      title: 'ParamÃ¨tres',
                       delay: 260,
                       onTap: () {
                         Navigator.pop(context);
@@ -1654,7 +1815,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () async {
                           final prefs = await SharedPreferences.getInstance();
                           await prefs.clear();
-                          await FirebaseAuth.instance.signOut();
+                            try { await PushNotificationService.removeTokenForCurrentUser(); } catch (_) {}
+                            await FirebaseAuth.instance.signOut();
                           if (context.mounted) {
                             Navigator.pushReplacement(
                               context,
@@ -1952,7 +2114,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         content: const Text(
-          'Cette story sera supprimée définitivement. Cette action est irréversible.',
+          'Cette story sera supprimÃ©e dÃ©finitivement. Cette action est irrÃ©versible.',
           style: TextStyle(color: Color(0xFF64748B), height: 1.4),
         ),
         actions: [
@@ -2084,7 +2246,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
                 ),
               ),
 
-            //   Top gradient                         ─
+            //   Top gradient                         â”€
             Positioned(
               top: 0,
               left: 0,
@@ -2193,7 +2355,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
                               ),
                               if (story.expiresAt != null)
                                 Text(
-                                  'Expire le ${DateFormat('dd/MM à HH:mm').format(story.expiresAt!.toLocal())}',
+                                  'Expire le ${DateFormat('dd/MM Ã  HH:mm').format(story.expiresAt!.toLocal())}',
                                   style: const TextStyle(
                                     color: Colors.white60,
                                     fontSize: 11,
@@ -2254,7 +2416,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
               ),
             ),
 
-            //   Bottom overlay: views + caption               ─
+            //   Bottom overlay: views + caption               â”€
             Positioned(
               bottom: 0,
               left: 0,
@@ -2471,3 +2633,4 @@ class _StoryRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StoryRingPainter old) => old.rotation != rotation;
 }
+
