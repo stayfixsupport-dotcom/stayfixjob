@@ -42,12 +42,11 @@ workflows:
       - name: Recreate .env file
         script: |
           # Write .env to the project root so Flutter can bundle it as an asset
-          cat > "$CM_BUILD_DIR/.env" <<EOF
-          GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
-          VPS_MEDIA_BASE_URL=${VPS_MEDIA_BASE_URL:-https://media.stayfix.co}
-          EOF
-          echo ".env created at $CM_BUILD_DIR/.env"
-          cat "$CM_BUILD_DIR/.env"
+          # Note: using echo (not heredoc) to avoid indentation issues with YAML
+          echo "GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}" > .env
+          echo "VPS_MEDIA_BASE_URL=${VPS_MEDIA_BASE_URL:-https://media.stayfix.co}" >> .env
+          echo "--- .env contents ---"
+          cat .env
 
       - name: Get Flutter packages
         script: flutter pub get
