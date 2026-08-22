@@ -57,7 +57,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isLoading = true;
   bool _accountDirty = false;
   bool _languagesDirty = false;
-  bool _coordonneesDirty = false;
   bool _privacyDirty = false;
   bool _eligibilityDirty = false;
   bool _notificationSoundEnabled = true;
@@ -298,44 +297,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _saveCoordonnees() async {
-    if (mounted) setState(() => _isLoading = true);
-    try {
-      final user = FirebaseAuth.instance.currentUser!;
-      await FirebaseFirestore.instance
-          .collection('profiles')
-          .doc(user.uid)
-          .update({
-        'phone': _phoneComplete.isNotEmpty
-            ? _phoneComplete
-            : _phoneCtrl.text.trim(),
-        'phoneNational': _phoneCtrl.text.trim(),
-        'phoneCountryIso': _phoneCountryIso,
-        'phoneDialCode': _phoneDialCode,
-        'address': _addressCtrl.text.trim(),
-        'addressLatitude': _addressLatitude,
-        'addressLongitude': _addressLongitude,
-      });
-      if (!mounted) return;
-      setState(() => _coordonneesDirty = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Coordonnees sauvegardees avec succes !'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erreur: ${e.toString()}'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
 
   Future<void> _savePrivacy() async {
     if (mounted) setState(() => _isLoading = true);
@@ -2264,32 +2225,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildCoordonneesSection() {
-    return Column(
-      children: [
-        _matrixInfoTile(
-          icon: LucideIcons.phone,
-          label: 'Numéro de téléphone',
-          value: _phoneSummary(),
-          onTap: () async {
-            await _showPhoneEditorSheet();
-            setState(() => _coordonneesDirty = true);
-          },
-        ),
-        const SizedBox(height: 12),
-        _matrixInfoTile(
-          icon: LucideIcons.mapPin,
-          label: 'Adresse',
-          value: _displayValue(_addressCtrl.text),
-          onTap: () async {
-            await _pickAddress();
-            setState(() => _coordonneesDirty = true);
-          },
-        ),
-        if (_coordonneesDirty) _buildSectionSaveButton(_saveCoordonnees),
-      ],
-    );
-  }
 
   Widget _binaryOption({
     required String label,
@@ -2728,14 +2663,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'Langues parlees et comprises',
               child: _buildLanguagesSection(),
             ),
-            const SizedBox(height: 14),
-            _sectionShell(
-              id: 'contact',
-              icon: LucideIcons.phone,
-              title: 'Coordonnees',
-              subtitle: 'Telephone et informations personnelles',
-              child: _buildCoordonneesSection(),
-            ),
+
             const SizedBox(height: 14),
             _sectionShell(
               id: 'privacy',

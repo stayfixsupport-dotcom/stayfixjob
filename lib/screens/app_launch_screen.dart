@@ -27,22 +27,52 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
 
   Timer? _navigationTimer;
   bool _navigated = false;
+  Widget? _resolvedScreen;
+  bool _animationDone = false;
+  bool _fetchDone = false;
+  Timer? _fallbackTimer;
 
   @override
   void initState() {
     super.initState();
-    _scheduleNavigation(const Duration(milliseconds: 3200));
+    // Start resolving the target screen immediately, in parallel with the splash animation.
+    _resolveTargetScreen().then((screen) {
+      if (!mounted) return;
+      _resolvedScreen = screen;
+      _fetchDone = true;
+      _maybeNavigate();
+    });
+
+    // Fast minimum splash time (1200ms) so user is not stuck waiting 3+ seconds.
+    _navigationTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      _animationDone = true;
+      _maybeNavigate();
+    });
+
+    // Safety fallback: if fetch is taking unusually long, navigate anyway after 3.5s.
+    _fallbackTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (!mounted) return;
+      _animationDone = true;
+      _fetchDone = true;
+      _goNext();
+    });
   }
 
   @override
   void dispose() {
     _navigationTimer?.cancel();
+    _fallbackTimer?.cancel();
     super.dispose();
   }
 
-  void _scheduleNavigation(Duration duration) {
-    _navigationTimer?.cancel();
-    _navigationTimer = Timer(duration, _goNext);
+  /// Called whenever animation timer OR fetch completes — navigates only when both are ready.
+  void _maybeNavigate() {
+    if (_animationDone && _fetchDone) {
+      _navigationTimer?.cancel();
+      _fallbackTimer?.cancel();
+      _goNext();
+    }
   }
 
   Future<Widget> _resolveTargetScreen() async {
@@ -52,8 +82,8 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
     }
 
     try {
-      // Try cache first for instant response on relaunch, then network.
-      final docFuture = FirebaseFirestore.instance
+      // Fetch profiles and users docs in parallel, cache-first.
+      final profileFuture = FirebaseFirestore.instance
           .collection('profiles')
           .doc(user.uid)
           .get(const GetOptions(source: Source.cache))
@@ -62,13 +92,25 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
               .doc(user.uid)
               .get());
 
-      final doc = await docFuture.timeout(
-        const Duration(seconds: 5),
+      final userFuture = FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get(const GetOptions(source: Source.cache))
+          .catchError((_) => FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get());
+
+      final results = await Future.wait([profileFuture, userFuture]).timeout(
+        const Duration(seconds: 4),
         onTimeout: () {
           debugPrint('AppLaunch: Firestore timeout – going to nextScreen');
           throw TimeoutException('profile fetch timed out');
         },
       );
+
+      final doc = results[0];
+      final userDoc = results[1];
 
       if (!doc.exists) {
         return const TermsScreen();
@@ -78,23 +120,7 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
       final termsAccepted = data['termsAccepted'] == true;
       final dept = (data['department'] as String?)?.trim() ?? '';
 
-      // For concierge check, also use cache-first + timeout
-      DocumentSnapshot? userDoc;
-      try {
-        userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get(const GetOptions(source: Source.cache))
-            .catchError((_) => FirebaseFirestore.instance
-                .collection('users')
-                .doc(user.uid)
-                .get())
-            .timeout(const Duration(seconds: 5));
-      } catch (_) {
-        userDoc = null;
-      }
-
-      final userData = (userDoc?.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final userData = userDoc.data() ?? <String, dynamic>{};
       final isConcierge = userData['accountType'] == 'concierge' &&
           userData['appAccess'] == 'stayfix_job' &&
           userData['status'] != 'deleted';
@@ -105,16 +131,12 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
         );
       }
 
-      // Only force RoleSelectionScreen if department is not set.
-      // If phone is missing but department exists, let MainShell show the phone gate.
       if (!isConcierge && dept.isEmpty) {
         return const RoleSelectionScreen();
       }
 
       return widget.nextScreen;
     } on TimeoutException {
-      // Firestore timed out (offline/slow) — go straight to main screen.
-      // MainShell will handle the phone gate itself.
       return widget.nextScreen;
     } catch (e) {
       debugPrint('Error checking account completion on launch: $e');
@@ -122,14 +144,18 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
     }
   }
 
-  void _goNext() async {
+  void _goNext() {
     if (!mounted || _navigated) return;
     _navigated = true;
-    final target = await _resolveTargetScreen();
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => target),
-    );
+    _navigationTimer?.cancel();
+    _fallbackTimer?.cancel();
+    final target = _resolvedScreen ?? widget.nextScreen;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => target),
+      );
+    });
   }
 
   @override
@@ -188,7 +214,7 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
                           ultraCompact ? 22 : 26,
                           ultraCompact ? 14 : 18,
                           ultraCompact ? 22 : 26,
-                          20,
+                          16,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,28 +227,28 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
                                 fontSize: ultraCompact ? 13 : 14,
                               ),
                             ),
-                            SizedBox(height: ultraCompact ? 4 : 6),
+                            SizedBox(height: ultraCompact ? 2 : 4),
                             Text(
                               'StayFix Job',
                               style: TextStyle(
                                 color: _headingColor,
-                                fontSize: ultraCompact ? 34 : 38,
+                                fontSize: ultraCompact ? 28 : 34,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -1.1,
-                                height: 1.02,
+                                height: 1.05,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 4),
                             Text(
                               'Votre travail. Notre priorite.',
                               style: TextStyle(
                                 color: _bodyColor,
-                                fontSize: ultraCompact ? 14 : 15,
-                                height: 1.55,
+                                fontSize: ultraCompact ? 13 : 14,
+                                height: 1.4,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
-                            SizedBox(height: ultraCompact ? 16 : 20),
+                            SizedBox(height: ultraCompact ? 10 : 14),
                             Container(
                               width: 64,
                               height: 4,
@@ -359,25 +385,17 @@ class _AppLaunchScreenState extends State<AppLaunchScreen> {
                       ),
                     ],
                   ),
-                  const Spacer(),
-                  SizedBox(
-                    width: animationSize,
-                    height: animationSize,
-                    child: Lottie.asset(
-                      'lib/assets/Office worker team work hello office waves.json',
-                      fit: BoxFit.contain,
-                      repeat: false,
-                      onLoaded: (composition) {
-                        final duration = composition.duration;
-                        final launchDuration =
-                            duration < const Duration(milliseconds: 2600)
-                            ? const Duration(milliseconds: 2600)
-                            : duration + const Duration(milliseconds: 180);
-                        _scheduleNavigation(launchDuration);
-                      },
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Center(
+                      child: Lottie.asset(
+                        'lib/assets/Office worker team work hello office waves.json',
+                        fit: BoxFit.contain,
+                        repeat: false,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 12),
                 ],
               ),
             ),

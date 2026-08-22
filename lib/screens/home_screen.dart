@@ -37,7 +37,7 @@ const kHomeMuted = Color(0xFF64748B);
 const kHomeBorder = Color(0xFFE6EEFF);
 const kHomeLightBlue = Color(0xFFEFF6FF);
 const kHomeSuccess = Color(0xFF22C55E);
-const kHomeUndefinedValue = 'Non dÃ©fini';
+const kHomeUndefinedValue = 'Non défini';
 
 class HomeScreen extends StatefulWidget {
   final bool requireAuth;
@@ -101,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_isConcierge) {
       return 'Concierge';
     }
-    if (_department.trim().isEmpty || _department == 'Non dÃƒÂ©fini') {
+    if (_department.trim().isEmpty || _department == 'Non défini') {
       return _undefinedDisplay;
     }
     return _normalizeLegacyFrenchText(_department);
@@ -110,60 +110,54 @@ class _HomeScreenState extends State<HomeScreen> {
   // ignore: unused_element
   String _displayPrimarySpecialty() {
     if (_specialties.isNotEmpty) return _specialties.first;
-    return 'Aucune compÃƒÂ©tence sÃƒÂ©lectionnÃƒÂ©e';
+    return 'Aucune compétence sélectionnée';
   }
 
+  /// Normalises legacy French text that was stored as mojibake (UTF-8 bytes
+  /// misread as Latin-1) in Firestore.  Maps every known broken variant to
+  /// the correct UTF-8 character.
   String _normalizeLegacyFrenchText(String value) {
     return value
-        .replaceAll('Non dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©fini', 'Non dÃ©fini')
-        .replaceAll('Non dÃƒÆ’Ã‚Â©fini', 'Non dÃ©fini')
-        .replaceAll('Non dÃƒÂ©fini', 'Non dÃ©fini')
-        .replaceAll('Non dÃ‚Â©fini', 'Non dÃ©fini')
-        .replaceAll('MÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©nage', 'MÃ©nage')
-        .replaceAll('MÃƒÆ’Ã‚Â©nage', 'MÃ©nage')
-        .replaceAll('MÃƒÂ©nage', 'MÃ©nage')
-        .replaceAll(
-          'Aucune compÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tence sÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©lectionnÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©e',
-          'Aucune compÃ©tence sÃ©lectionnÃ©e',
-        )
-        .replaceAll(
-          'Aucune compÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©tence sÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©lectionnÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©e',
-          'Aucune compÃ©tence sÃ©lectionnÃ©e',
-        )
-        .replaceAll(
-          'Aucune compÃƒÂ©tence sÃƒÂ©lectionnÃƒÂ©e',
-          'Aucune compÃ©tence sÃ©lectionnÃ©e',
-        )
-        .replaceAll('ComplÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tez', 'ComplÃ©tez')
-        .replaceAll('ComplÃƒÆ’Ã‚Â©tez', 'ComplÃ©tez')
-        .replaceAll('ComplÃƒÂ©tez', 'ComplÃ©tez')
-        .replaceAll('ComplÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©ter', 'ComplÃ©ter')
-        .replaceAll('ComplÃƒÂ©ter', 'ComplÃ©ter')
-        .replaceAll('dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©tails', 'dÃ©tails')
-        .replaceAll('dÃƒÆ’Ã‚Â©tails', 'dÃ©tails')
-        .replaceAll('dÃƒÂ©tails', 'dÃ©tails')
-        .replaceAll('dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©partement', 'dÃ©partement')
-        .replaceAll('dÃƒÆ’Ã‚Â©partement', 'dÃ©partement')
-        .replaceAll('dÃƒÂ©partement', 'dÃ©partement')
-        .replaceAll('disponibilitÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©', 'disponibilitÃ©')
-        .replaceAll('disponibilitÃƒÆ’Ã‚Â©', 'disponibilitÃ©')
-        .replaceAll('disponibilitÃƒÂ©', 'disponibilitÃ©')
-        .replaceAll('rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´le', 'rÃ´le')
-        .replaceAll('rÃƒÆ’Ã‚Â´le', 'rÃ´le')
-        .replaceAll('rÃƒÂ´le', 'rÃ´le')
-        .replaceAll('ParamÃƒÂ¨tres', 'ParamÃ¨tres')
-        .replaceAll('DisponibilitÃƒÂ©', 'DisponibilitÃ©')
-        .replaceAll('DisponibilitÃƒÆ’Ã‚Â©', 'DisponibilitÃ©')
-        .replaceAll('SYSTÃƒË†ME', 'SYSTÃˆME')
-        .replaceAll('Date de dÃƒÂ©but', 'Date de dÃ©but')
-        .replaceAll('Ã¢â‚¬â„¢', "'")
-        .replaceAll('Ã°Å¸â€˜â€¹', '')
-        .replaceAll('ÃƒÂ©', 'Ã©')
-        .replaceAll('ÃƒÂ¨', 'Ã¨')
-        .replaceAll('ÃƒÂª', 'Ãª')
-        .replaceAll('Ãƒ ', 'Ã ')
-        .replaceAll('ÃƒÂ§', 'Ã§')
-        .replaceAll('Ã‚Â©', 'Ã©');
+        // Triple-encoded é → é
+        .replaceAll('ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â©', 'é')
+        // Double-encoded é → é
+        .replaceAll('ÃƒÆ’Ã‚Â©', 'é')
+        .replaceAll('ÃƒÂ©', 'é')
+        .replaceAll('Ã‚Â©', 'é')
+        // Single-encoded (Latin-1 read as UTF-8) é → é
+        .replaceAll('Ã©', 'é')
+        // è variants
+        .replaceAll('ÃƒÆ’Ã‚Â¨', 'è')
+        .replaceAll('ÃƒÂ¨', 'è')
+        .replaceAll('Ã¨', 'è')
+        // ê variants
+        .replaceAll('ÃƒÆ’Ã‚Âª', 'ê')
+        .replaceAll('ÃƒÂª', 'ê')
+        .replaceAll('Ãª', 'ê')
+        // à variants
+        .replaceAll('ÃƒÆ’Ã‚Â ', 'à')
+        .replaceAll('Ãƒ ', 'à')
+        .replaceAll('Ã ', 'à')
+        // ç variants
+        .replaceAll('ÃƒÆ’Ã‚Â§', 'ç')
+        .replaceAll('ÃƒÂ§', 'ç')
+        .replaceAll('Ã§', 'ç')
+        // ô variants
+        .replaceAll('ÃƒÆ’Ã‚Â´', 'ô')
+        .replaceAll('ÃƒÂ´', 'ô')
+        .replaceAll('Ã´', 'ô')
+        // É (capital é) variants
+        .replaceAll('ÃƒÆ’Ã‚â€°', 'É')
+        .replaceAll('Ãƒâ€°', 'É')
+        .replaceAll('Ã‰', 'É')
+        // È (capital è) variants
+        .replaceAll('ÃƒÆ’Ã‚Ë†', 'È')
+        .replaceAll('ÃƒË†', 'È')
+        .replaceAll('Ãˆ', 'È')
+        // curly apostrophe → straight
+        .replaceAll('Ã¢â‚¬\u2122', "'")
+        // stray emoji artifact
+        .replaceAll('Ã°Å¸\u2018\u2039', '');
   }
 
   String _resolvedDepartmentLabel() {
@@ -194,7 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (resolvedDepartment.isEmpty) return primarySpecialty;
     if (primarySpecialty.isEmpty) return resolvedDepartment;
-    return '$resolvedDepartment Â· $primarySpecialty';
+    return '$resolvedDepartment · $primarySpecialty';
   }
 
   List<String> _uniqueSpecialties(Iterable<dynamic> values) {
@@ -214,70 +208,78 @@ class _HomeScreenState extends State<HomeScreen> {
         .map(_normalizeLegacyFrenchText)
         .where((specialty) => specialty.trim().isNotEmpty)
         .toList();
-    if (specialties.isEmpty) return ['Aucune compÃ©tence sÃ©lectionnÃ©e'];
+    if (specialties.isEmpty) return ['Aucune compétence sélectionnée'];
     return specialties;
   }
 
   Future<void> _loadUserDataFromFirebase() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final docSnapshot = await FirebaseFirestore.instance
-            .collection('profiles')
-            .doc(user.uid)
-            .get();
-        if (docSnapshot.exists) {
-          final data = docSnapshot.data()!;
-          final profileName = (data['username'] as String?)?.trim() ?? '';
-          final authName = user.displayName?.trim() ?? '';
-          // Raw department from Firestore (may be empty or null)
-          final rawDept = (data['department'] as String?)?.trim() ?? '';
-          if (mounted) {
-            setState(() {
-              _username = profileName.isNotEmpty
-                  ? profileName
-                  : (authName.isNotEmpty ? authName : 'Utilisateur');
-              // Store the normalized department, or empty string when unset
-              _department = rawDept.isNotEmpty
-                  ? _normalizeLegacyFrenchText(rawDept)
-                  : '';
-              _specialties = _uniqueSpecialties(
-                data['specialties'] ?? [],
-              ).map(_normalizeLegacyFrenchText).toList();
-              _userPhotoBase64 = data['photoBase64'];
-              _userPhotoUrl =
-                  VpsMediaService.resolveProfileImageUrl(data) ?? user.photoURL;
-              _isAvailable = data['isAvailable'] == true;
-            });
-          }
+      if (user == null) return;
 
-          // Check for scoped concierge account
-          if (data['isStayFixAssigned'] == true) {
-            final userDoc = await FirebaseFirestore.instance
-                .collection('users')
-                .doc(user.uid)
-                .get();
-            final accountType = userDoc.data()?['accountType'] as String?;
-            if (accountType == 'concierge' && mounted) {
-              final computedBadgeLabel = 'Concierge';
-              final badgeLabel =
-                  (data['stayfixBadgeLabel'] as String?)?.trim() ?? '';
-              final resolvedBadgeLabel = computedBadgeLabel;
-              if (resolvedBadgeLabel != badgeLabel) {
-                docSnapshot.reference.set({
-                  'stayfixBadgeLabel': resolvedBadgeLabel,
-                }, SetOptions(merge: true));
-              }
-              setState(() {
-                _isConcierge = true;
-              });
+      // Cache-first: shows data instantly on relaunch, then falls back to network.
+      Future<DocumentSnapshot<Map<String, dynamic>>> cacheFirst(
+        CollectionReference<Map<String, dynamic>> ref,
+        String uid,
+      ) =>
+          ref
+              .doc(uid)
+              .get(const GetOptions(source: Source.cache))
+              .catchError((_) => ref.doc(uid).get());
+
+      final profiles = FirebaseFirestore.instance.collection('profiles');
+      final users = FirebaseFirestore.instance.collection('users');
+
+      // Fetch both documents in parallel.
+      final results = await Future.wait([
+        cacheFirst(profiles, user.uid),
+        cacheFirst(users, user.uid),
+      ]);
+
+      final docSnapshot = results[0];
+      final userDocSnapshot = results[1];
+
+      if (docSnapshot.exists) {
+        final data = docSnapshot.data()!;
+        final profileName = (data['username'] as String?)?.trim() ?? '';
+        final authName = user.displayName?.trim() ?? '';
+        final rawDept = (data['department'] as String?)?.trim() ?? '';
+        if (mounted) {
+          setState(() {
+            _username = profileName.isNotEmpty
+                ? profileName
+                : (authName.isNotEmpty ? authName : 'Utilisateur');
+            _department = rawDept.isNotEmpty
+                ? _normalizeLegacyFrenchText(rawDept)
+                : '';
+            _specialties = _uniqueSpecialties(
+              data['specialties'] ?? [],
+            ).map(_normalizeLegacyFrenchText).toList();
+            _userPhotoBase64 = data['photoBase64'];
+            _userPhotoUrl =
+                VpsMediaService.resolveProfileImageUrl(data) ?? user.photoURL;
+            _isAvailable = data['isAvailable'] == true;
+          });
+        }
+
+        // Check concierge status from the already-fetched users doc.
+        if (data['isStayFixAssigned'] == true) {
+          final accountType =
+              userDocSnapshot.data()?['accountType'] as String?;
+          if (accountType == 'concierge' && mounted) {
+            final computedBadgeLabel = 'Concierge';
+            final badgeLabel =
+                (data['stayfixBadgeLabel'] as String?)?.trim() ?? '';
+            if (computedBadgeLabel != badgeLabel) {
+              docSnapshot.reference.set(
+                {'stayfixBadgeLabel': computedBadgeLabel},
+                SetOptions(merge: true),
+              );
             }
+            setState(() => _isConcierge = true);
           }
         }
       }
-      // Load carousel offers once department is known (or for concierge).
-      // Pass empty string when department is not set so that loadOffersForWorker
-      // shows ALL open offers instead of filtering by a placeholder value.
       _loadHomeOffers();
     } catch (e) {
       debugPrint('Erreur chargement Home: $e');
@@ -429,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 14),
             const Text(
-              "Plus votre compte est ancien, plus vos chances d'Ãªtre contactÃ© augmentent.",
+              "Plus votre compte est ancien, plus vos chances d'être contacté augmentent.",
               style: TextStyle(
                 color: Color(0xFF13203F),
                 fontSize: 14,
@@ -446,12 +448,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildSuggestionChip(
                       LucideIcons.star,
-                      'ComplÃ©tez votre profil Ã  100%',
+                      'Complétez votre profil à 100%',
                     ),
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
                       LucideIcons.clock3,
-                      'Mettez Ã  jour vos disponibilitÃ©s',
+                      'Mettez à jour vos disponibilités',
                     ),
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
@@ -466,7 +468,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 8),
                     _buildSuggestionChip(
                       LucideIcons.briefcase,
-                      'Renseignez votre expÃ©rience',
+                      'Renseignez votre expérience',
                     ),
                   ],
                 ),
@@ -834,14 +836,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //   Story entry                              â”€
+  //   Story entry                              —
 
   void _openStoryEditor() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || _specialties.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('ComplÃ©tez votre profil avant de publier une story.'),
+          content: Text('Complétez votre profil avant de publier une story.'),
         ),
       );
       return;
@@ -900,7 +902,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  //   Hero header                              â”€
+  //   Hero header                              —
 
   Widget _buildHeroHeader() {
     return SizedBox(
@@ -1146,7 +1148,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildSpecialtyCard() {
     final sectionTitle = _isConcierge
         ? 'VOTRE ROLE STAYFIX'
-        : 'VOTRE SPÃ‰CIALITÃ‰';
+        : 'VOTRE SPÉCIALITÉ';
     return _GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1329,7 +1331,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'ComplÃ©tez votre profil',
+                  'Complétez votre profil',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -1338,7 +1340,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  "Ajoutez plus de dÃƒÂ©tails pour augmenter vos chances d'obtenir des offres.",
+                  "Ajoutez plus de détails pour augmenter vos chances d'obtenir des offres.",
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1366,7 +1368,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'ComplÃ©ter',
+                  'Compléter',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                 ),
                 SizedBox(width: 6),
@@ -1418,7 +1420,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'ComplÃ©tez votre profil',
+                  'Complétez votre profil',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -1427,7 +1429,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Modifiez votre dÃ©partement, votre rÃ´le et votre disponibilitÃ© Ã  tout moment.',
+                  'Modifiez votre département, votre rôle et votre disponibilité à tout moment.',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1455,7 +1457,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'ComplÃ©ter',
+                  'Compléter',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                 ),
                 SizedBox(width: 6),
@@ -1758,7 +1760,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           _modernDrawerItem(
                             icon: LucideIcons.calendarCheck,
-                            title: 'DisponibilitÃ©',
+                            title: 'Disponibilité',
                             delay: 230,
                             onTap: () {
                               Navigator.pop(context);
@@ -1777,7 +1779,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Padding(
                       padding: const EdgeInsets.only(left: 12, bottom: 8),
                       child: Text(
-                        'SYSTÃˆME',
+                        'SYSTÈME',
                         style: TextStyle(
                           color: Colors.blueGrey.shade400,
                           fontSize: 11,
@@ -1788,7 +1790,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     _modernDrawerItem(
                       icon: LucideIcons.settings,
-                      title: 'ParamÃ¨tres',
+                      title: 'Paramètres',
                       delay: 260,
                       onTap: () {
                         Navigator.pop(context);
@@ -2114,7 +2116,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         content: const Text(
-          'Cette story sera supprimÃ©e dÃ©finitivement. Cette action est irrÃ©versible.',
+          'Cette story sera supprimée définitivement. Cette action est irréversible.',
           style: TextStyle(color: Color(0xFF64748B), height: 1.4),
         ),
         actions: [
@@ -2246,7 +2248,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
                 ),
               ),
 
-            //   Top gradient                         â”€
+            //   Top gradient                         —
             Positioned(
               top: 0,
               left: 0,
@@ -2355,7 +2357,7 @@ class _WorkerStoryViewerScreenState extends State<_WorkerStoryViewerScreen>
                               ),
                               if (story.expiresAt != null)
                                 Text(
-                                  'Expire le ${DateFormat('dd/MM Ã  HH:mm').format(story.expiresAt!.toLocal())}',
+                                  'Expire le ${DateFormat('dd/MM à HH:mm').format(story.expiresAt!.toLocal())}',
                                   style: const TextStyle(
                                     color: Colors.white60,
                                     fontSize: 11,

@@ -328,16 +328,16 @@ class _DeviceLockGateState extends State<DeviceLockGate> {
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                return Padding(
+                return SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-                  child: Column(
-                    children: [
-                      const Spacer(),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: 420,
-                          maxHeight: constraints.maxHeight - 28,
-                        ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight - 36,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
                         child: Stack(
                           clipBehavior: Clip.none,
                           alignment: Alignment.topCenter,
@@ -347,8 +347,7 @@ class _DeviceLockGateState extends State<DeviceLockGate> {
                           ],
                         ),
                       ),
-                      const Spacer(),
-                    ],
+                    ),
                   ),
                 );
               },
